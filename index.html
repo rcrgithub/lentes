@@ -537,7 +537,9 @@ $('borrar').onclick=()=>{if(!ALOJADA)fetch('/olvida',{method:'POST'}).catch(()=>
 // celular y mandada en una cabecera, nunca en la dirección). Da los mismos eventos que el PC, así que el resto de la
 // página no cambia. La voz de los lentes sigue saliendo del PC si contesta; si no, de Gemini (TTS).
 const G={api:'https://generativelanguage.googleapis.com/v1beta/',historial:[],charla:[],dicho:[],modelos:[],voces:[],
-  sinPensar:{},retirados:new Set(),agotados:{}};
+  sinPensar:{},retirados:new Set(JSON.parse(lee('gemini_retirados')||'[]')),agotados:{},sinBusquedaHasta:+(lee('gemini_sin_busqueda')||0),dolar:null};
+function apuntaRetirado(m){G.retirados.add(m);guarda('gemini_retirados',JSON.stringify([...G.retirados]));
+  G.modelos=G.modelos.filter(x=>x!==m);G.voces=G.voces.filter(x=>x!==m)}
 // Los de por defecto antes de probar la clave; luego manda la lista que da la clave. El 2.5-flash ya no se da a claves
 // nuevas: el 2026-11-27 Google le dijo al usuario que usara gemini-3.8-flash
 const G_MODELO='gemini-3.5-flash-lite',G_VOZ='gemini-2.5-flash-preview-tts';
@@ -566,12 +568,22 @@ async function gPide(modelo,cuerpo,ya={}){            // ya: lo que ya se ha pro
     // Google retira modelos (el 2.5-flash ya no se da a claves nuevas, 2026-11-27): se pasa solo al que sugiere o al
     // más nuevo de la lista, se guarda y se repite la llamada una vez
     if(!ya.modelo&&r.status!==429&&!/thinking/i.test(completo)&&/no longer available|not found|not supported|deprecated|retired|discontinued/i.test(completo)){
-      const nuevo=await gReemplazo(modelo,completo);
-      if(nuevo){guarda(/tts/.test(modelo)?'gemini_voz':'gemini_modelo',nuevo);pintaAjustesG();
+      const nuevo=await gReemplazo(modelo,completo),clave=/tts/.test(modelo)?'gemini_voz':'gemini_modelo';
+      // se guarda solo si el retirado era el elegido; si era uno de paso (por cuota), no se toca la elección
+      if(nuevo){if(lee(clave)===modelo)guarda(clave,nuevo);pintaAjustesG();
         aviso.textContent='Gemini: '+modelo+' ya no está disponible; ahora uso '+nuevo;
-        return gPide(nuevo,{...cuerpo,generationConfig:ajusta(nuevo,cuerpo.generationConfig)},{...ya,modelo:true})}}
+        return gPide(nuevo,{...cuerpo,generationConfig:ajusta(nuevo,cuerpo.generationConfig)},{...ya,modelo:true})}
+      const e=new Error('Gemini: '+modelo+' ya no está disponible y no queda otro modelo con cuota por ahora; vuelve a probar '+
+        'en un rato'+(ALOJADA?'':' o usa el cerebro «PC de casa»'));e.status=r.status;throw e}
     // cuota agotada (HTTP 429): ese modelo descansa lo que diga Google y se prueba con el siguiente que tenga cuota.
     // No hace bucle: cada modelo agotado queda apuntado y ya no se elige
+    // Con la búsqueda de Google (tools), el 429 puede ser de su cuota, que va aparte (2026-11-27: «¿a cuánto está el
+    // dólar?» la agotó): primero se repite en el mismo modelo sin buscar, y la búsqueda descansa un rato
+    // Si la búsqueda no tiene cupo gratis («limit: 0»), descansa un día; si no, lo que diga Google (como mucho 1 h)
+    if(r.status===429&&cuerpo.tools&&!ya.sinBusqueda){
+      G.sinBusquedaHasta=Date.now()+(/limit:\s*0\b/.test(completo)?86400000:Math.min(esperaCuota(d,completo),3600000));
+      guarda('gemini_sin_busqueda',String(G.sinBusquedaHasta));
+      const sin={...cuerpo};delete sin.tools;return gPide(modelo,sin,{...ya,sinBusqueda:true})}
     if(r.status===429){G.agotados[modelo]=Date.now()+esperaCuota(d,completo);
       if(!G.modelos.length)try{await gListaModelos()}catch(e){}
       const otro=gConCuota(modelo,/tts/.test(modelo)?G.voces:G.modelos);
@@ -604,10 +616,11 @@ async function gListaModelos(){
   const r=await fetch(G.api+'models?pageSize=200',{headers:{'x-goog-api-key':claveG()}});const d=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error((d.error&&d.error.message)||'HTTP '+r.status);
   const genera=(d.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>m.name.replace(/^models\//,''));
-  G.modelos=genera.filter(m=>/^gemini-.*flash/.test(m)&&!/tts|image|live|audio|embedding|thinking|exp/.test(m)).sort(gOrden);
-  G.voces=genera.filter(m=>/^gemini-.*tts/.test(m)).sort(gOrden)}
-async function gReemplazo(modelo,mensaje){const voz=/tts/.test(modelo),retirados=G.retirados;retirados.add(modelo);
-  const vale=m=>m&&!retirados.has(m)&&(voz?/tts/.test(m):!/tts/.test(m));
+  const vivo=m=>!G.retirados.has(m);                     // los retirados se recuerdan en el celular y no se vuelven a probar
+  G.modelos=genera.filter(m=>/^gemini-.*flash/.test(m)&&!/tts|image|live|audio|embedding|thinking|exp/.test(m)&&vivo(m)).sort(gOrden);
+  G.voces=genera.filter(m=>/^gemini-.*tts/.test(m)&&vivo(m)).sort(gOrden)}
+async function gReemplazo(modelo,mensaje){const voz=/tts/.test(modelo);apuntaRetirado(modelo);
+  const vale=m=>m&&!G.retirados.has(m)&&!agotado(m)&&(voz?/tts/.test(m):!/tts/.test(m));
   const sugeridos=[...mensaje.matchAll(/models\/(gemini-[\w.-]*\w)/g)].map(x=>x[1]).filter(vale);
   if(sugeridos.length)return sugeridos[0];
   if(!G.modelos.length)try{await gListaModelos()}catch(e){}
@@ -664,8 +677,33 @@ const G_ASISTENTE=()=>'Eres el asistente de unos lentes con una pantalla diminut
   ahoraTexto()+'. Quien te habla vive en Venezuela: si nombra un lugar sin decir el país, prefiere el de Venezuela. '+
   'Contestas en español latinoamericano, en una o dos frases cortas, de unas 25 palabras como mucho: se leen en una '+
   'pantalla de tres líneas y se dicen en voz alta. Sin listas, sin emojis, sin markdown y sin direcciones web. Escribe '+
-  'los números con cifras (896, 2025, 5:52 p. m.), redondeados. Si la pregunta es de actualidad (noticias, el tiempo, '+
-  'precios, el dólar en Venezuela, resultados), búscalo en Google. Si no sabes algo, dilo en pocas palabras.';
+  'los números con cifras (896, 2025, 5:52 p. m.), redondeados. El dólar en Venezuela y el tiempo de donde está vienen '+
+  'abajo, en «Datos de hoy», de fuentes fiables: úsalos tal cual, sin buscar, y haz las cuentas con cuidado. Para otras '+
+  'cosas de actualidad (noticias, precios, resultados), búscalo en Google si puedes. Si no sabes algo, dilo en pocas palabras.';
+// El dólar (DolarApi Venezuela) y el tiempo (Open-Meteo) los trae el celular directamente: los dos admiten CORS, son
+// gratis y no gastan la cuota de búsqueda de Gemini. El dólar se guarda 10 minutos
+const WMO={0:'despejado',1:'casi despejado',2:'parcialmente nublado',3:'nublado',45:'niebla',48:'niebla',51:'llovizna',
+  53:'llovizna',55:'llovizna',61:'lluvia débil',63:'lluvia',65:'lluvia fuerte',80:'chubascos',81:'chubascos',
+  82:'chubascos fuertes',95:'tormenta',96:'tormenta con granizo',99:'tormenta con granizo'};
+const bs=x=>Number(x).toLocaleString('es-VE',{minimumFractionDigits:2,maximumFractionDigits:2});
+async function datosDeHoy(lat,lon){
+  const json=(url)=>Promise.race([fetch(url).then(r=>r.ok?r.json():null).catch(()=>null),espera(4000).then(()=>null)]);
+  const [dol,cli]=await Promise.all([
+    G.dolar&&Date.now()-G.dolar.t<600000?G.dolar.d:json('https://ve.dolarapi.com/v1/dolares'),
+    lat!=null?json('https://api.open-meteo.com/v1/forecast?latitude='+lat+'&longitude='+lon+'&current=temperature_2m,'+
+      'weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&timezone=auto&forecast_days=2'):null]);
+  const lineas=[];
+  if(Array.isArray(dol)){G.dolar={t:Date.now(),d:dol};
+    const de=f=>dol.find(x=>x.fuente===f),of=de('oficial'),pa=de('paralelo');
+    if(of&&of.promedio)lineas.push('Dólar oficial del BCV: '+bs(of.promedio)+' Bs por dólar'+(of.fechaActualizacion?' (del '+
+      of.fechaActualizacion.slice(0,10)+')':'')+'.');
+    if(pa&&pa.promedio)lineas.push('Dólar paralelo: '+bs(pa.promedio)+' Bs por dólar.')}
+  if(cli&&cli.current){const c=cli.current,dd=cli.daily||{},dia=(i,n)=>dd.temperature_2m_max?
+      n+': '+(WMO[dd.weather_code[i]]||'')+', entre '+Math.round(dd.temperature_2m_min[i])+' y '+
+      Math.round(dd.temperature_2m_max[i])+' °C, '+dd.precipitation_probability_max[i]+' % de probabilidad de lluvia':'';
+    lineas.push('El tiempo donde está ahora: '+Math.round(c.temperature_2m)+' °C, '+(WMO[c.weather_code]||'')+'. '+
+      [dia(0,'Hoy'),dia(1,'Mañana')].filter(Boolean).join('. ')+'.')}
+  return lineas.length?'\n\nDatos de hoy:\n'+lineas.join('\n'):''}
 async function* gPregunta(cuerpo,lat,lon){const t0=Date.now(),modelo=gModelo();
   const texto=typeof cuerpo==='string'?(JSON.parse(cuerpo).texto||'').trim():'';
   const donde=lat!=null?` (Quien pregunta está en la latitud ${lat}, longitud ${lon}.)`:'';
@@ -674,10 +712,13 @@ async function* gPregunta(cuerpo,lat,lon){const t0=Date.now(),modelo=gModelo();
       'lo que se pregunta, tal cual, y luego otra que empiece por «RESPUESTA:» con la respuesta. Si el audio no trae '+
       'ninguna pregunta, escribe solo «PREGUNTA:» vacía.'}];
   if(texto)yield {pregunta:texto};
-  const base={systemInstruction:{parts:[{text:G_ASISTENTE()}]},contents:[...G.charla,{role:'user',parts}],
+  const hoy=await datosDeHoy(lat,lon);
+  if(texto&&/d[oó]lar|bcv|bol[ií]var/i.test(texto)&&hoy.includes('Dólar'))yield {herramienta:'dolar'};
+  const base={systemInstruction:{parts:[{text:G_ASISTENTE()+hoy}]},contents:[...G.charla,{role:'user',parts}],
     generationConfig:gConfig(modelo,{temperature:0.4})};
   let d;
-  try{d=await gPide(modelo,{...base,tools:[{googleSearch:{}}]})}
+  if(Date.now()<G.sinBusquedaHasta)d=await gPide(modelo,base);      // la búsqueda descansa: sin ella
+  else try{d=await gPide(modelo,{...base,tools:[{googleSearch:{}}]})}
   catch(e){if(e.status!==400)throw e;d=await gPide(modelo,base)}      // un modelo sin búsqueda: sin ella
   let salida=gTexto(d),pregunta=texto;
   if(!texto){const m=/PREGUNTA:\s*(.*?)\s*(?:\n|$)([\s\S]*)/i.exec(salida);
