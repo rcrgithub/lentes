@@ -537,14 +537,21 @@ $('borrar').onclick=()=>{if(!ALOJADA)fetch('/olvida',{method:'POST'}).catch(()=>
 // celular y mandada en una cabecera, nunca en la dirección). Da los mismos eventos que el PC, así que el resto de la
 // página no cambia. La voz de los lentes sigue saliendo del PC si contesta; si no, de Gemini (TTS).
 const G={api:'https://generativelanguage.googleapis.com/v1beta/',historial:[],charla:[],dicho:[],modelos:[],voces:[],
-  sinPensar:{},retirados:new Set()};
+  sinPensar:{},retirados:new Set(),agotados:{}};
 // Los de por defecto antes de probar la clave; luego manda la lista que da la clave. El 2.5-flash ya no se da a claves
 // nuevas: el 2026-11-27 Google le dijo al usuario que usara gemini-3.8-flash
 const G_MODELO='gemini-3.8-flash',G_VOZ='gemini-2.5-flash-preview-tts';
 function cerebro(){return $('cerebro').value}
 function claveG(){return lee('gemini_clave')||''}
-function gModelo(){return $('gModelo').value||lee('gemini_modelo')||G_MODELO}
-function gVozModelo(){const v=$('gVoz').value||lee('gemini_voz')||G_VOZ;return v==='no'?'':v}
+function gModelo(){return gConCuota($('gModelo').value||lee('gemini_modelo')||G_MODELO,G.modelos)}
+function gVozModelo(){const v=$('gVoz').value||lee('gemini_voz')||G_VOZ;return v==='no'?'':gConCuota(v,G.voces)}
+// La cuota gratis es por modelo: si uno se agota, se usa otro de la lista mientras tanto (el elegido no cambia)
+const agotado=m=>G.agotados[m]>Date.now();
+function gConCuota(m,lista){return !agotado(m)?m:(lista.find(x=>x!==m&&!agotado(x)&&!G.retirados.has(x))||m)}
+function esperaCuota(d,texto){const info=((d.error&&d.error.details)||[]).find(x=>/RetryInfo/.test(x['@type']||''));
+  const s=info&&parseFloat(info.retryDelay);if(s>0)return Math.min(s,3600)*1000+2000;
+  return /per.?day|daily|PerDay/i.test(texto+JSON.stringify(d.error&&d.error.details||''))?3600000:60000}
+function ajusta(modelo,gc){return gc&&!gc.responseModalities?{...gConfig(modelo),...soloPropio(gc)}:gc}   // la voz, tal cual
 function nombreIdioma(c){return (IDIOMAS_LOCAL[c]||[IDIOMAS[c]||c])[0]}
 function bcp(c){return (IDIOMAS_LOCAL[c]||['','en-US'])[1]}
 const segundos=t0=>Math.round((Date.now()-t0)/100)/10;
@@ -562,14 +569,21 @@ async function gPide(modelo,cuerpo,ya={}){            // ya: lo que ya se ha pro
       const nuevo=await gReemplazo(modelo,completo);
       if(nuevo){guarda(/tts/.test(modelo)?'gemini_voz':'gemini_modelo',nuevo);pintaAjustesG();
         aviso.textContent='Gemini: '+modelo+' ya no está disponible; ahora uso '+nuevo;
-        return gPide(nuevo,{...cuerpo,generationConfig:cuerpo.generationConfig&&!cuerpo.generationConfig.responseModalities?
-          {...gConfig(nuevo),...soloPropio(cuerpo.generationConfig)}:cuerpo.generationConfig},{...ya,modelo:true})}}
+        return gPide(nuevo,{...cuerpo,generationConfig:ajusta(nuevo,cuerpo.generationConfig)},{...ya,modelo:true})}}
+    // cuota agotada (HTTP 429): ese modelo descansa lo que diga Google y se prueba con el siguiente que tenga cuota.
+    // No hace bucle: cada modelo agotado queda apuntado y ya no se elige
+    if(r.status===429){G.agotados[modelo]=Date.now()+esperaCuota(d,completo);
+      if(!G.modelos.length)try{await gListaModelos()}catch(e){}
+      const otro=gConCuota(modelo,/tts/.test(modelo)?G.voces:G.modelos);
+      if(otro!==modelo){aviso.textContent='Gemini: se acabó la cuota gratis de '+modelo+'; mientras tanto uso '+otro;ponEstado();
+        return gPide(otro,{...cuerpo,generationConfig:ajusta(otro,cuerpo.generationConfig)},ya)}
+      const e=new Error('Gemini: se acabó la cuota gratis'+(G.modelos.length>1?' de todos los modelos':'')+
+        ' por ahora; vuelve a probar en un rato'+(ALOJADA?'':' o usa el cerebro «PC de casa»')+' ('+msg+')');e.status=429;throw e}
     // un modelo que no admite el ajuste de pensar: sin él
     if(!ya.pensar&&r.status===400&&/thinking/i.test(completo)&&cuerpo.generationConfig&&cuerpo.generationConfig.thinkingConfig){
       G.sinPensar[modelo]=true;const gc={...cuerpo.generationConfig};delete gc.thinkingConfig;
       return gPide(modelo,{...cuerpo,generationConfig:gc},{...ya,pensar:true})}
-    const e=new Error(r.status===429?'Gemini: se acabó la cuota gratis por ahora; prueba en un rato ('+msg+')'
-      :r.status===400&&/api key/i.test(msg)?'Gemini: la clave no vale ('+msg+')':'Gemini: '+msg);e.status=r.status;throw e}
+    const e=new Error(r.status===400&&/api key/i.test(msg)?'Gemini: la clave no vale ('+msg+')':'Gemini: '+msg);e.status=r.status;throw e}
   return d}
 function gTexto(d){const c=d.candidates&&d.candidates[0];
   if(!c||!c.content)throw new Error('Gemini no contestó'+(d.promptFeedback&&d.promptFeedback.blockReason?' (lo bloqueó: '+d.promptFeedback.blockReason+')':''));
