@@ -1,0 +1,720 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="lentes-alojada" content="1">
+<meta name="theme-color" content="#161c22">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icono-192.png">
+<link rel="apple-touch-icon" href="icono-192.png">
+<title>Traductor</title><style>
+:root{color-scheme:dark}
+[hidden]{display:none!important}
+*{box-sizing:border-box}
+body{margin:0;background:#101418;color:#e8edf2;font-family:system-ui,sans-serif;display:flex;flex-direction:column;height:100vh;height:100dvh}
+header{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#161c22;border-bottom:1px solid #26313b}
+h1{font-size:19px;margin:0;flex:1}
+#est{font-size:12px;color:#90a4ae;text-align:right}
+select,input,button{font:inherit;color:inherit}
+select,input[type=text]{background:#0c1014;border:1px solid #33424f;border-radius:8px;padding:7px}
+.fila{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;padding:8px 12px}
+.fila label{display:flex;align-items:center;gap:6px}
+#log{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+#vacio{margin:auto;max-width:320px;text-align:center;color:#90a4ae;line-height:1.45;font-size:15px}
+.t{max-width:88%;padding:10px 12px;border-radius:14px;line-height:1.35;overflow-wrap:anywhere;cursor:pointer}
+.yo{align-self:flex-end;background:#1e5b8a}
+.otro{align-self:flex-start;background:#22303a}
+.tr{font-size:20px;font-weight:600}
+.or{font-size:14px;color:#b9cad8;margin-top:4px}
+.t small{display:block;margin-top:5px;font-size:11px;color:#90a4ae}
+.yo small{color:#b3d4ee}
+.error{align-self:center;background:#4a1f1f;color:#ffcdd2;font-size:14px;padding:8px 12px;border-radius:10px}
+#aviso{min-height:20px;font-size:13px;color:#ffcc80;padding:2px 12px}
+.nivel{height:4px;background:#1b232b;margin:0 12px;border-radius:2px;overflow:hidden}
+#barra{height:100%;width:0;background:#66bb6a}
+.botones{display:flex;gap:8px;padding:8px 12px 4px}
+.hablar{flex:1;min-height:76px;border:0;border-radius:16px;font-size:17px;font-weight:600;line-height:1.25;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.hablar small{font-weight:400;font-size:13px;opacity:.85}
+#byo{background:#1e5b8a}#botro{background:#3a4a55}
+.hablar.grabando{background:#c62828!important}
+.hablar:disabled{opacity:.45}
+form{display:flex;gap:8px;padding:4px 12px 12px}
+form input{flex:1;min-width:0}
+.chico{background:#22303a;border:1px solid #33424f;border-radius:8px;padding:7px 12px}
+#grande{position:fixed;inset:0;background:#000;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center;cursor:pointer}
+#grandeT{font-size:clamp(30px,9vw,72px);font-weight:700;line-height:1.2;overflow-wrap:anywhere}
+#grande small{color:#90a4ae;font-size:14px}
+#estLentes{font-size:13px;color:#90a4ae}
+.foto img{max-width:100%;border-radius:8px;display:block}
+.asis{align-self:flex-start;background:#2d2547}
+#bPreguntar{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.chico.grabando{background:#c62828}
+.conf{margin:0 12px 8px;padding:10px;border:1px solid #33424f;border-radius:10px;background:#161c22;display:flex;flex-direction:column;gap:8px;font-size:14px;line-height:1.4}
+.conf .fila0{display:flex;gap:8px}.conf .fila0 input{flex:1;min-width:0}
+.conf label{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.conf select{max-width:100%}
+#gInfo{color:#b9cad8}#gInfo.mal{color:#ffcdd2}
+#oled{width:384px;max-width:calc(100% - 24px);image-rendering:pixelated;background:#000;border-radius:4px;display:block;margin:2px 12px 4px}
+</style></head><body>
+<header><h1>Traductor</h1><div id="est">Conectando...</div></header>
+<div class="fila"><label>La otra persona habla <select id="otro"></select></label></div>
+<div class="fila">
+  <button class="chico" id="bLentes">Conectar lentes</button><span id="estLentes"></span>
+  <label id="lVozLentes" hidden><input type="checkbox" id="vozLentes" checked> Voz en los lentes</label>
+  <label id="lModoBoton" hidden>Su botón <select id="modoBoton"><option value="yo">traduce</option><option value="pregunta">pregunta</option></select></label>
+</div>
+<div class="fila">
+  <label>Cerebro <select id="cerebro"><option value="pc">PC de casa (gemma)</option><option value="gemini">Gemini, directo desde el celular</option></select></label>
+  <button class="chico" id="bGemini" hidden>Ajustes de Gemini</button>
+</div>
+<div id="confG" class="conf" hidden>
+  <div>Gemini contesta sin pasar por el PC: el celular habla directo con Google. La clave se saca gratis en
+    <b>aistudio.google.com</b> («Get API key») y se guarda <b>solo en este celular</b>. En la capa gratis, Google puede
+    usar lo que le mandes (voz y fotos) para mejorar sus productos.</div>
+  <div class="fila0"><input type="password" id="gClave" placeholder="Clave de la API de Gemini" autocomplete="off" spellcheck="false">
+    <button class="chico" id="gProbar">Guardar y probar</button></div>
+  <label>Modelo <select id="gModelo"></select></label>
+  <label>Voz en los lentes <select id="gVoz"></select></label>
+  <div id="gInfo"></div>
+  <div class="fila0"><button class="chico" id="gCerrar">Cerrar</button><button class="chico" id="gBorrar">Borrar la clave</button></div>
+</div>
+<canvas id="oled" width="128" height="32" hidden></canvas>
+<div class="fila">
+  <button class="chico" id="bPreguntar">Preguntar</button>
+  <button class="chico" id="bVes">¿Qué ves?</button>
+  <button class="chico" id="bLee">Leer</button>
+  <input type="file" id="camara" accept="image/*" capture="environment" hidden>
+</div>
+<div id="log"><div id="vacio">Mantén pulsado <b>Hablo yo</b> o <b>Habla el otro</b> mientras se habla, o activa
+<b>Manos libres</b> y la página decide quién habla por el idioma.<br><br>Toca una traducción para verla en grande.</div></div>
+<div id="aviso"></div>
+<div class="nivel"><div id="barra"></div></div>
+<div class="botones">
+  <button class="hablar" id="byo">Hablo yo<br><small>español</small></button>
+  <button class="hablar" id="botro">Habla el otro<br><small id="nombreOtro">inglés</small></button>
+</div>
+<div class="fila">
+  <label><input type="checkbox" id="manos"> Manos libres</label>
+  <label><input type="checkbox" id="vozEs" checked> Leer en español</label>
+  <label><input type="checkbox" id="vozOtro" checked> Leer en <span id="nombreOtro2">inglés</span></label>
+  <button class="chico" id="borrar">Borrar</button>
+</div>
+<form id="f"><input type="text" id="t" placeholder="Escribe para traducir o preguntar" autocomplete="off"><button class="chico">Traducir</button><button type="button" class="chico" id="bPreguntaTexto">Preguntar</button></form>
+<div id="grande" hidden><div id="grandeT"></div><small>Toca para volver</small></div>
+<script>
+const $=id=>document.getElementById(id);
+const log=$('log'),aviso=$('aviso'),selOtro=$('otro');
+let IDIOMAS={es:'español',en:'inglés'},textoEstado='',pendientes=0;
+// los lentes (fase 1): canal es la conexión Bluetooth, o el simulador con ?lentes=simulados
+const lentes={canal:null,mtu:23,bat:0,ultimoPaquete:0,seqAltavoz:0,enVoz:false,gen:0,cola:Promise.resolve(),tVoz:0,foto:null};
+const espera=ms=>new Promise(r=>setTimeout(r,ms));
+function guarda(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+function lee(k){try{return localStorage.getItem(k)}catch(e){return null}}
+function otro(){return selOtro.value||'en'}
+function nombraOtro(){const n=IDIOMAS[otro()]||otro();$('nombreOtro').textContent=n;$('nombreOtro2').textContent=n}
+function pintaEstado(){$('est').textContent=pendientes?'Traduciendo...':textoEstado}
+function ponEstado(){textoEstado=cerebro()==='gemini'?'Gemini · '+gModelo()+(estadoPC||ALOJADA?'':' · PC apagado')
+  :(estadoPC||'Sin conexión con el PC');pintaEstado()}
+// los idiomas y sus voces, por si el PC no contesta (con Gemini se puede traducir sin él): los mismos que traduce.py
+const IDIOMAS_LOCAL={es:['español','es-US'],en:['inglés','en-US'],pt:['portugués','pt-BR'],fr:['francés','fr-FR'],
+  it:['italiano','it-IT'],de:['alemán','de-DE'],nl:['neerlandés','nl-NL'],ru:['ruso','ru-RU'],zh:['chino','zh-CN'],
+  ja:['japonés','ja-JP'],ko:['coreano','ko-KR'],ar:['árabe','ar-SA']};
+let estadoPC=null;
+function llenaIdiomas(){selOtro.innerHTML='';
+  Object.entries(IDIOMAS).filter(([c])=>c!=='es').sort((a,b)=>a[1].localeCompare(b[1],'es'))   // Flask los ordena por código
+    .forEach(([c,n])=>selOtro.add(new Option(n,c)));
+  const g=lee('otro');selOtro.value=g&&IDIOMAS[g]&&g!=='es'?g:'en';nombraOtro()}
+// La copia alojada en internet (GitHub Pages, la arma publicar\armar_sitio.py) no tiene el PC detrás: solo Gemini
+const ALOJADA=!!document.querySelector('meta[name="lentes-alojada"]');
+function idiomasLocales(){IDIOMAS=Object.fromEntries(Object.entries(IDIOMAS_LOCAL).map(([c,v])=>[c,v[0]]));llenaIdiomas();
+  estadoPC=null;ponEstado()}
+if(ALOJADA)setTimeout(idiomasLocales,0);
+else fetch('/estado').then(r=>r.json()).then(d=>{IDIOMAS=d.idiomas;llenaIdiomas();estadoPC=d.oido+' · '+d.traductor;ponEstado()})
+  .catch(idiomasLocales);
+if(ALOJADA&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});   // abre sin conexión
+selOtro.onchange=()=>{guarda('otro',otro());nombraOtro()};
+for(const k of ['vozEs','vozOtro']){const g=lee(k);if(g!==null)$(k).checked=g==='1';$(k).onchange=()=>guarda(k,$(k).checked?'1':'0')}
+function baja(){log.scrollTop=log.scrollHeight}
+function quitaVacio(){const v=$('vacio');if(v)v.remove()}
+function error(t){quitaVacio();const d=document.createElement('div');d.className='error';d.textContent=t;log.appendChild(d);baja()}
+
+// --- voz del celular: lo del otro en español (para el usuario) y lo del usuario en el idioma del otro ---
+let voces=[],hablando=false,finVoz=0,desbloqueado=false;
+function cargaVoces(){if('speechSynthesis' in window)voces=speechSynthesis.getVoices()}
+if('speechSynthesis' in window){speechSynthesis.onvoiceschanged=cargaVoces;cargaVoces()}
+const PREFERIDAS={es:['es-CO','es-US','es-MX','es-419','es-ES']};
+function vozPara(bcp){const codigo=bcp.slice(0,2).toLowerCase(),idioma=v=>v.lang.replace('_','-').toLowerCase();
+  const suyas=voces.filter(v=>idioma(v).startsWith(codigo));
+  for(const p of [bcp,...(PREFERIDAS[codigo]||[])]){const v=suyas.find(v=>idioma(v)===p.toLowerCase());if(v)return v}
+  return suyas[0]||null}
+// Chrome en Android solo habla si la primera frase sale de un toque del usuario
+function desbloquea(){if(!desbloqueado&&'speechSynthesis' in window){speechSynthesis.speak(new SpeechSynthesisUtterance(''));desbloqueado=true}}
+function di(texto,bcp){if(!texto)return;
+  if(!$(bcp.startsWith('es')?'vozEs':'vozOtro').checked)return;
+  if(bcp.startsWith('es')&&lentes.canal&&$('vozLentes').checked){vozEnLentes(texto);return}   // al oído, no al aire
+  diCelular(texto,bcp)}
+function diCelular(texto,bcp){
+  if(!('speechSynthesis' in window)){aviso.textContent='Este navegador no lee en voz alta: usa Chrome';return}
+  const u=new SpeechSynthesisUtterance(texto),v=vozPara(bcp);u.lang=v?v.lang:bcp;if(v)u.voice=v;
+  if(!v&&voces.length)aviso.textContent='Este aparato no tiene voz en '+(IDIOMAS[bcp.slice(0,2)]||bcp)+
+    '. En el celular se instala en Ajustes > Accesibilidad > Texto a voz';
+  u.onend=u.onerror=()=>{hablando=speechSynthesis.speaking;finVoz=Date.now()};
+  hablando=true;speechSynthesis.speak(u)}
+function callaVoz(){if('speechSynthesis' in window)speechSynthesis.cancel();
+  if(lentes.enVoz){lentes.gen++;lentes.enVoz=false;clearTimeout(lentes.tVoz);if(lentes.canal)lentes.canal.orden('callar').catch(()=>{})}
+  if(hablando){hablando=false;finVoz=Date.now()}}
+
+// --- micrófono: audio crudo con 0,4 s de antes, para no cortar la primera sílaba; se manda en WAV de 16 kHz ---
+const MUESTREO=16000,PREVIO=0.4;
+const m={ctx:null,sr:48000,anillo:[],nAnillo:0,graba:null,ruido:0.01};
+const CAPTURA=`class Captura extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(2048);this.n=0}
+process(e){const c=e[0]&&e[0][0];if(c)for(let i=0;i<c.length;i++){this.b[this.n++]=c[i];
+if(this.n===this.b.length){this.port.postMessage(this.b.slice(0));this.n=0}}return true}}
+registerProcessor('captura',Captura)`;
+async function abreMicro(){
+  if(lentes.canal)return;                                    // oyen los lentes
+  if(m.ctx){if(m.ctx.state==='suspended')await m.ctx.resume();return}
+  if(!navigator.mediaDevices||!window.AudioWorkletNode)throw new Error('Este navegador no deja usar el micrófono aquí: abre la página por https://');
+  const ctx=new (window.AudioContext||window.webkitAudioContext)();     // antes de esperar, dentro del toque
+  const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([CAPTURA],{type:'application/javascript'})));
+  const nodo=new AudioWorkletNode(ctx,'captura'),mudo=ctx.createGain();mudo.gain.value=0;
+  ctx.createMediaStreamSource(s).connect(nodo);nodo.connect(mudo);mudo.connect(ctx.destination);
+  nodo.port.onmessage=e=>{if(!lentes.canal)trozo(e.data)};m.sr=ctx.sampleRate;m.ctx=ctx;if(ctx.state==='suspended')await ctx.resume()}
+function trozo(b){let s=0;for(let i=0;i<b.length;i++)s+=b[i]*b[i];const r=Math.sqrt(s/b.length);
+  $('barra').style.width=Math.min(100,r*500)+'%';
+  if(m.graba){m.graba.trozos.push(b);m.graba.n+=b.length}
+  else{m.anillo.push(b);m.nAnillo+=b.length;
+    while(m.anillo.length>1&&m.nAnillo-m.anillo[0].length>=PREVIO*m.sr)m.nAnillo-=m.anillo.shift().length}
+  if(ml.on&&(!m.graba||m.graba.manos))escucha(r)}
+function empieza(quien,manos){m.graba={quien,manos,trozos:m.anillo,n:m.nAnillo,inicio:Date.now(),ultimo:Date.now()};
+  m.anillo=[];m.nAnillo=0;if(lentes.canal)pantalla(3,quien==='pregunta'?'Te escucho...':'Oyendo...')}
+function termina(){const g=m.graba;m.graba=null;return g}
+function wav(g){const x=new Float32Array(g.n);let o=0;for(const t of g.trozos){x.set(t,o);o+=t.length}
+  const f=m.sr/MUESTREO,n=Math.floor(x.length/f),pcm=new Int16Array(n);
+  for(let i=0;i<n;i++){const a=Math.floor(i*f),z=Math.max(a+1,Math.min(x.length,Math.floor((i+1)*f)));
+    let s=0;for(let j=a;j<z;j++)s+=x[j];const v=Math.max(-1,Math.min(1,s/(z-a)));pcm[i]=v<0?v*32768:v*32767}
+  const buf=new ArrayBuffer(44+n*2),d=new DataView(buf),txt=(p,s)=>{for(let i=0;i<s.length;i++)d.setUint8(p+i,s.charCodeAt(i))};
+  txt(0,'RIFF');d.setUint32(4,36+n*2,true);txt(8,'WAVE');txt(12,'fmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);
+  d.setUint16(22,1,true);d.setUint32(24,MUESTREO,true);d.setUint32(28,MUESTREO*2,true);d.setUint16(32,2,true);
+  d.setUint16(34,16,true);txt(36,'data');d.setUint32(40,n*2,true);new Int16Array(buf,44).set(pcm);
+  return new Blob([buf],{type:'audio/wav'})}
+function mandaAudio(g){pide('/oye?otro='+otro()+'&quien='+g.quien,{method:'POST',headers:{'Content-Type':'audio/wav'},body:wav(g)})}
+
+// --- mantener pulsado: el botón dice quién habla ---
+let pulsado=null;
+function boton(b,quien){
+  b.addEventListener('pointerdown',async e=>{e.preventDefault();b.setPointerCapture(e.pointerId);pulsado=quien;
+    desbloquea();callaVoz();aviso.textContent='';
+    try{await abreMicro()}catch(err){aviso.textContent=err.message||String(err);pulsado=null;return}
+    if(pulsado!==quien){aviso.textContent='Micrófono listo: mantén pulsado mientras se habla';return}
+    if(m.graba)termina();                                    // corta lo que estuviera oyendo manos libres
+    if(lentes.canal)lentes.canal.orden('modo=2').catch(()=>{});   // que los lentes manden todo mientras tanto
+    empieza(quien,false);b.classList.add('grabando')});
+  const suelta=()=>{if(pulsado!==quien)return;pulsado=null;b.classList.remove('grabando');
+    if(lentes.canal)lentes.canal.orden('modo='+(ml.on?1:0)).catch(()=>{});
+    if(!m.graba||m.graba.manos||m.graba.quien!==quien)return;const g=termina();
+    if(Date.now()-g.inicio<500){aviso.textContent='Mantén pulsado mientras se habla';pantalla(0,'');return}
+    if(quien==='pregunta')mandaPregunta(g);else mandaAudio(g)};
+  b.addEventListener('pointerup',suelta);b.addEventListener('pointercancel',suelta);
+  b.addEventListener('contextmenu',e=>e.preventDefault())}
+boton($('byo'),'yo');boton($('botro'),'otro');boton($('bPreguntar'),'pregunta');
+
+// --- manos libres: oye siempre y manda cada frase tras 0,9 s de silencio; quién habla lo decide el idioma.
+// Mientras el celular lee una traducción no escucha (y un poco después): se oiría a sí mismo.
+const ml={on:false};let candado=null;
+async function pideCandado(){try{if('wakeLock' in navigator)candado=await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&ml.on)pideCandado()});
+function escucha(r){const ahora=Date.now(),umbral=Math.max(0.015,m.ruido*3),g=m.graba;
+  if(!g){
+    if(hablando||ahora-finVoz<600)return;
+    if(r>umbral){empieza('auto',true);aviso.textContent='Te oigo...'}
+    else m.ruido=0.95*m.ruido+0.05*r}                       // aprende el ruido de fondo
+  else{if(r>umbral)g.ultimo=ahora;
+    if(hablando||ahora-g.ultimo>900||ahora-g.inicio>20000){termina();aviso.textContent='';
+      if(g.ultimo-g.inicio>=250)mandaAudio(g)}}}            // más corto: un golpe o una tos
+$('manos').onchange=async()=>{const on=$('manos').checked;
+  if(!on){ml.on=false;if(m.graba&&m.graba.manos)termina();aviso.textContent='';
+    if(lentes.canal)lentes.canal.orden('modo=0').catch(()=>{});
+    if(candado){candado.release().catch(()=>{});candado=null}return}
+  desbloquea();
+  try{await abreMicro();ml.on=true;pideCandado();aviso.textContent='Manos libres: habla cuando quieras';
+    if(lentes.canal)lentes.canal.orden('modo=1').catch(()=>{})}
+  catch(e){aviso.textContent=e.message||String(e);$('manos').checked=false}};
+
+// --- envío y respuesta a trozos (una línea JSON por evento) ---
+function tarjeta(){quitaVacio();const c=document.createElement('div');c.className='t otro';
+  c.innerHTML='<div class="tr">Oyendo...</div><div class="or"></div><small></small>';
+  c.onclick=()=>{const t=c.querySelector('.tr').textContent;if(c.dataset.listo){$('grandeT').textContent=t;$('grande').hidden=false}};
+  log.appendChild(c);baja();return c}
+$('grande').onclick=()=>{$('grande').hidden=true};
+async function pide(url,opciones){pendientes++;pintaEstado();const c=tarjeta();if(lentes.canal)pantalla(3,'Traduciendo...');
+  try{for await(const d of eventos(url,opciones))trata(d,c);
+    if(!c.dataset.oido&&c.isConnected)c.remove()}
+  catch(e){c.remove();error(fallo(e))}
+  finally{pendientes--;pintaEstado()}}
+// las respuestas: del PC, a trozos (una línea JSON por evento), o de Gemini, con los mismos eventos
+async function* eventos(url,opciones){
+  if(cerebro()==='gemini'){yield* gEventos(url,opciones);return}
+  const r=await fetch(url,opciones);if(!r.ok)throw new Error('HTTP '+r.status);
+  const lector=r.body.getReader(),dec=new TextDecoder();let resto='';
+  for(;;){const {value,done}=await lector.read();if(done)break;resto+=dec.decode(value,{stream:true});
+    let i;while((i=resto.indexOf('\n'))>=0){const l=resto.slice(0,i);resto=resto.slice(i+1);if(l.trim())yield JSON.parse(l)}}}
+function fallo(e){return cerebro()==='gemini'?(e.message||String(e)):'Sin conexión con el PC ('+e.message+')'}
+function trata(d,c){
+  if(d.nada){c.remove();aviso.textContent='No he oído nada';pantalla(0,'');return}
+  if(d.eco){c.remove();aviso.textContent='Ignorado: era la voz del celular («'+d.eco+'»)';pantalla(0,'');return}
+  if(d.error){c.remove();error(d.error);pantalla(0,'');return}
+  if(d.traduccion!==undefined)pantalla(d.destino==='es'?1:0,d.destino==='es'?d.traduccion:'');   // subtítulo: lo del otro
+  if(d.oido!==undefined){c.dataset.oido='1';c.className='t '+d.quien;c.querySelector('.or').textContent=d.oido;
+    c.querySelector('.tr').textContent='Traduciendo...';
+    c.dataset.meta=(d.quien==='yo'?'Tú':'La otra persona')+' → '+(IDIOMAS[d.destino]||d.destino)+
+      (d.seguridad<0.75?' · quién habló: dudoso':'')}
+  if(d.traduccion!==undefined){c.querySelector('.tr').textContent=d.traduccion;c.dataset.listo='1';di(d.traduccion,d.voz)}
+  if(d.tiempos){const t=d.tiempos,s=x=>String(x).replace('.',',')+' s';
+    c.querySelector('small').textContent=(c.dataset.meta||'')+' · '+(t.oido!=null?'oído '+s(t.oido)+' · ':'')+
+      'traducción '+s(t.traduccion)+' · total '+s(t.total)}
+  else if(c.dataset.meta)c.querySelector('small').textContent=c.dataset.meta;
+  baja()}
+
+// --- lentes: protocolo en ..\firmware\README.md. Audio IMA ADPCM de 16 kHz con cabecera de 6 bytes por paquete ---
+const UUID=n=>'4c656e74-'+n+'-4a8e-9b1c-5d2f7a6e3c01';
+const PASOS=[7,8,9,10,11,12,13,14,16,17,19,21,23,25,28,31,34,37,41,45,50,55,60,66,73,80,88,97,107,118,130,143,157,173,190,
+  209,230,253,279,307,337,371,408,449,494,544,598,658,724,796,876,963,1060,1166,1282,1411,1552,1707,1878,2066,2272,2499,2749,
+  3024,3327,3660,4026,4428,4871,5358,5894,6484,7132,7845,8630,9493,10442,11487,12635,13899,15289,16818,18500,20350,22385,
+  24623,27086,29794,32767],INDICES=[-1,-1,-1,-1,2,4,6,8,-1,-1,-1,-1,2,4,6,8];
+function avanza(e,c){const p=PASOS[e.index];let d=p>>3;if(c&4)d+=p;if(c&2)d+=p>>1;if(c&1)d+=p>>2;
+  e.pred=Math.max(-32768,Math.min(32767,c&8?e.pred-d:e.pred+d));e.index=Math.max(0,Math.min(88,e.index+INDICES[c]))}
+function codMuestra(e,x){let p=PASOS[e.index],d=x-e.pred,c=0;if(d<0){c=8;d=-d}
+  if(d>=p){c|=4;d-=p}p>>=1;if(d>=p){c|=2;d-=p}p>>=1;if(d>=p)c|=1;avanza(e,c);return c}
+function codificaAdpcm(e,pcm,a,n){const o=new Uint8Array(n>>1);
+  for(let i=0;i<n;i+=2)o[i>>1]=codMuestra(e,pcm[a+i])|(codMuestra(e,pcm[a+i+1])<<4);return o}
+function decodificaAdpcm(e,d){const o=new Int16Array(d.length*2);
+  for(let i=0;i<d.length;i++){avanza(e,d[i]&15);o[2*i]=e.pred;avanza(e,d[i]>>4);o[2*i+1]=e.pred}return o}
+function paquete(seq,e,banderas,pcm,a,n){const p=new Uint8Array(6+(n>>1));p[0]=seq&255;p[1]=(seq>>8)&255;
+  p[2]=e.pred&255;p[3]=(e.pred>>8)&255;p[4]=e.index;p[5]=banderas;p.set(codificaAdpcm(e,pcm,a,n),6);return p}
+function leeWav(buf){const d=new DataView(buf);let o=12,sr=16000,canales=1,datos=null;
+  while(o+8<=d.byteLength){const id=String.fromCharCode(d.getUint8(o),d.getUint8(o+1),d.getUint8(o+2),d.getUint8(o+3)),n=d.getUint32(o+4,true);
+    if(id==='fmt '){canales=d.getUint16(o+10,true);sr=d.getUint32(o+12,true)}
+    else if(id==='data'){datos=new Int16Array(buf.slice(o+8,o+8+Math.min(n,d.byteLength-o-8)));break}
+    o+=8+n+(n&1)}
+  if(!datos)throw new Error('WAV sin datos');
+  if(canales>1)datos=datos.filter((_,i)=>i%canales===0);
+  if(sr===MUESTREO)return datos;
+  const f=sr/MUESTREO,n=Math.floor(datos.length/f),o16=new Int16Array(n);for(let i=0;i<n;i++)o16[i]=datos[Math.floor(i*f)];return o16}
+
+// el micrófono de los lentes entra por el mismo camino que el del celular, a 16 kHz
+function alMic(dv){lentes.ultimoPaquete=Date.now();const banderas=dv.getUint8(5);
+  const pcm=decodificaAdpcm({pred:dv.getInt16(2,true),index:Math.min(88,dv.getUint8(4))},new Uint8Array(dv.buffer,dv.byteOffset+6,dv.byteLength-6));
+  const f=new Float32Array(pcm.length);for(let i=0;i<pcm.length;i++)f[i]=pcm[i]/32768;
+  if(banderas&2&&!m.graba){m.anillo=[];m.nAnillo=0}         // ráfaga nueva: lo que había es viejo
+  if(banderas&1)botonLentes(true);else if(m.graba&&m.graba.boton)botonLentes(false);
+  trozo(f)}
+// el botón de los lentes es el "Hablo yo", o el "Preguntar" (se elige en "Su botón")
+function botonLentes(on){const quien=$('modoBoton').value,b=quien==='pregunta'?$('bPreguntar'):$('byo');
+  if(on){if(m.graba&&m.graba.boton)return;callaVoz();if(m.graba)termina();
+    empieza(quien,false);m.graba.boton=b;b.classList.add('grabando');
+    aviso.textContent=quien==='pregunta'?'Te escucho: pregunta lo que quieras':'Te oigo (botón de los lentes)';return}
+  if(!(m.graba&&m.graba.boton))return;m.graba.boton.classList.remove('grabando');aviso.textContent='';const g=termina();
+  if(Date.now()-g.inicio<500){aviso.textContent='Mantén pulsado el botón de los lentes mientras hablas';pantalla(0,'');return}
+  if(g.quien==='pregunta')mandaPregunta(g);else mandaAudio(g)}
+$('modoBoton').value=lee('modoBoton')==='pregunta'?'pregunta':'yo';
+$('modoBoton').onchange=()=>guarda('modoBoton',$('modoBoton').value);
+// en manos libres, los lentes solo mandan cuando hay sonido: sin paquetes también es silencio
+setInterval(()=>{if(!lentes.canal||Date.now()-lentes.ultimoPaquete<300)return;
+  if(m.graba&&m.graba.manos)escucha(0);else if(!m.graba&&m.nAnillo){m.anillo=[];m.nAnillo=0}},200);
+
+function alEstado(t){for(const par of String(t).split(',')){const [k,v]=par.split('=');
+  if(k==='mtu')lentes.mtu=+v||lentes.mtu;
+  else if(k==='bat'){if(v==='baja')aviso.textContent='Los lentes se quedan sin batería: se apagan';else lentes.bat=+v}
+  else if(k==='boton')botonLentes(v==='1');
+  else if(k==='voz'&&v==='0'&&lentes.enVoz)finVozLentes();
+  else if(k==='foto'&&v==='err'){lentes.foto=null;error('La cámara de los lentes ha fallado')}}
+  pintaLentes()}
+function pintaLentes(){$('estLentes').textContent=lentes.canal?'Conectados'+(lentes.bat?' · '+(lentes.bat/1000).toFixed(2).replace('.',',')+' V':''):''}
+
+// voz en los lentes: la genera el PC (/voz) y va por Bluetooth, sin adelantarse más de 2 s a lo que suena
+function vozEnLentes(texto){const gen=lentes.gen;hablando=true;lentes.enVoz=true;
+  lentes.cola=lentes.cola.then(()=>gen===lentes.gen&&unaVozEnLentes(texto,gen)).catch(()=>{})}
+// La voz: la del PC si contesta (rápida y gratis); si no, con el cerebro Gemini, la voz de Gemini; si no, el celular
+async function vozPC(texto){if(ALOJADA)throw new Error('sin el PC');const r=await fetch('/voz',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({texto,idioma:'es'})});
+  if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||'HTTP '+r.status);return leeWav(await r.arrayBuffer())}
+async function unaVozEnLentes(texto,gen){
+  try{let pcm;
+    try{pcm=await vozPC(texto)}
+    catch(e){if(cerebro()!=='gemini'||!gVozModelo())throw e;pcm=await gVoz(texto)}
+    if(gen!==lentes.gen||!lentes.canal)return;
+    clearTimeout(lentes.tVoz);lentes.tVoz=setTimeout(finVozLentes,pcm.length/MUESTREO*1000+3000);   // por si no llega voz=0
+    await mandaAltavoz(pcm,gen)}
+  catch(e){if(gen!==lentes.gen)return;finVozLentes();aviso.textContent='Sin voz en los lentes ('+e.message+'): sale por el celular';
+    diCelular(texto,'es-US')}}
+async function mandaAltavoz(pcm,gen){const c=lentes.canal,bytes=Math.max(2,Math.min(160,lentes.mtu-9))&~1,n=bytes*2,
+    total=pcm.length&~1,e={pred:0,index:0},t0=performance.now();
+  for(let a=0;a<total;a+=n){if(gen!==lentes.gen||lentes.canal!==c)return;const k=Math.min(n,total-a);
+    await c.altavoz(paquete(lentes.seqAltavoz++,e,a+k>=total?1:0,pcm,a,k));
+    const adelanto=(a+k)/MUESTREO-(performance.now()-t0)/1000;if(adelanto>2)await espera((adelanto-2)*1000)}}
+function finVozLentes(){clearTimeout(lentes.tVoz);lentes.enVoz=false;hablando=false;finVoz=Date.now()}
+
+// fotos: "¿Qué ves?" y "Leer". Con los lentes, su cámara (el trozo 0 empieza con el largo total); sin ellos, la del celular
+for(const [b,modo] of [['bVes','describe'],['bLee','lee']])$(b).onclick=()=>{desbloquea();callaVoz();aviso.textContent='';
+  if(!lentes.canal){$('camara').dataset.modo=modo;$('camara').click();return}
+  lentes.foto={partes:[],total:0,recibido:0,modo};aviso.textContent='Haciendo la foto...';pantalla(3,'Foto...');
+  lentes.canal.orden('foto').catch(e=>error('No he podido pedir la foto ('+e.message+')'));
+  setTimeout(()=>{if(lentes.foto){lentes.foto=null;error('La foto no llegó entera');pantalla(0,'')}},15000)};
+$('camara').onchange=async()=>{const f=$('camara').files[0];$('camara').value='';if(!f)return;
+  try{const blob=await reduceFoto(f);muestraFoto(blob,'del celular');miraFoto(blob,$('camara').dataset.modo||'describe','celular')}
+  catch(e){error('No he podido leer la foto ('+e.message+')')}};
+async function reduceFoto(f){const img=await createImageBitmap(f),k=Math.min(1,1024/Math.max(img.width,img.height));   // la del
+  const cv=document.createElement('canvas');cv.width=Math.round(img.width*k);cv.height=Math.round(img.height*k);   // celular pesa MB
+  cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);return await new Promise(r=>cv.toBlob(r,'image/jpeg',0.85))}
+function alFoto(dv){const f=lentes.foto;if(!f)return;const n=dv.getUint16(0,true);let o=2;
+  if(n===0){f.total=dv.getUint32(2,true);o=6}
+  const d=new Uint8Array(dv.buffer.slice(dv.byteOffset+o,dv.byteOffset+dv.byteLength));f.partes[n]=d;f.recibido+=d.length;
+  if(f.total&&f.recibido>=f.total){lentes.foto=null;aviso.textContent='';const blob=new Blob(f.partes.filter(Boolean),{type:'image/jpeg'});
+    muestraFoto(blob);if(f.modo)miraFoto(blob,f.modo,'lentes')}}
+function miraFoto(blob,modo,de){pideAsistente('/mira?modo='+modo+'&de='+de,{method:'POST',headers:{'Content-Type':'image/jpeg'},body:blob},
+  modo==='lee'?'Leer la foto':'¿Qué ves?')}
+
+// --- asistente: gemma4 con internet (el tiempo, el dólar, las noticias y el buscador) ---
+let sitio=null,sitioHora=0;
+function ubicacion(){if(sitio&&Date.now()-sitioHora<600000)return Promise.resolve(sitio);   // para el tiempo de donde estás
+  return new Promise(r=>{if(!navigator.geolocation)return r(null);
+    navigator.geolocation.getCurrentPosition(p=>{sitio={lat:p.coords.latitude.toFixed(3),lon:p.coords.longitude.toFixed(3)};
+      sitioHora=Date.now();r(sitio)},()=>r(sitio),{timeout:8000,maximumAge:600000})})}
+const enSitio=u=>u?'?lat='+u.lat+'&lon='+u.lon:'';
+async function mandaPregunta(g){const u=await ubicacion();
+  pideAsistente('/pregunta'+enSitio(u),{method:'POST',headers:{'Content-Type':'audio/wav'},body:wav(g)},'')}
+$('bPreguntaTexto').onclick=async()=>{const t=$('t').value.trim();if(!t){aviso.textContent='Escribe la pregunta';return}
+  $('t').value='';desbloquea();callaVoz();const u=await ubicacion();
+  pideAsistente('/pregunta'+enSitio(u),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({texto:t})},'')};
+const BUSCA={web:'buscando en internet',tiempo:'mirando el tiempo',dolar:'mirando el dólar',noticias:'mirando las noticias'};
+async function pideAsistente(url,opciones,titulo){pendientes++;pintaEstado();quitaVacio();pantalla(3,'Pensando...');
+  const c=document.createElement('div');c.className='t asis';
+  c.innerHTML='<div class="tr">Pensando...</div><div class="or"></div><small></small>';c.querySelector('.or').textContent=titulo;
+  c.onclick=()=>{if(c.dataset.listo){$('grandeT').textContent=c.querySelector('.tr').textContent;$('grande').hidden=false}};
+  log.appendChild(c);baja();let busco='';
+  try{for await(const d of eventos(url,opciones)){
+        if(d.nada){c.remove();aviso.textContent='No he oído nada';pantalla(0,'');return}
+        if(d.error){c.remove();error(d.error);pantalla(0,'');return}
+        if(d.pregunta!==undefined)c.querySelector('.or').textContent='Tú: '+d.pregunta;
+        if(d.herramienta&&BUSCA[d.herramienta]){busco=BUSCA[d.herramienta]+(d.consulta?' («'+d.consulta+'»)':'');
+          c.querySelector('small').textContent='Asistente · '+busco;pantalla(3,BUSCA[d.herramienta][0].toUpperCase()+BUSCA[d.herramienta].slice(1)+'...')}
+        if(d.respuesta!==undefined){c.querySelector('.tr').textContent=d.respuesta;c.dataset.listo='1';pantalla(2,d.respuesta);
+          if($('vozEs').checked)di(d.respuesta,'es-US')}
+        if(d.tiempos){const s=x=>String(x).replace('.',',')+' s',t=d.tiempos;
+          c.querySelector('small').textContent=(cerebro()==='gemini'?'Gemini':'Asistente')+(busco?' · '+busco:'')+' · '+(t.oido!=null?'oído '+s(t.oido)+' · ':'')+'total '+s(t.total)}
+        baja()}}
+  catch(e){c.remove();error(fallo(e));pantalla(0,'')}
+  finally{pendientes--;pintaEstado()}}
+
+// --- pantalla de los lentes: [tipo][texto en UTF-8]. 1 subtítulo, 2 respuesta, 3 aviso, 4 tablero, 0 vuelve al tablero.
+// La letra de la OLED solo tiene el latín 1: comillas tipográficas y demás se cambian, y lo que no tiene, se quita.
+function latino(t){return String(t).split('\n').map(l=>l.replace(/[“”«»„]/g,'"').replace(/[‘’‚]/g,"'").replace(/[–—]/g,'-')
+  .replace(/…/g,'...').replace(/\s+/g,' ').replace(/[^\x20-\x7e -ÿ]/g,'').trim()).join('\n')}
+function parteLineas(texto){const salida=[],largo=s=>[...s].length;   // como parte() del XIAO: 21 letras por línea
+  for(const parrafo of texto.split('\n')){let linea='';
+    for(let p of parrafo.split(' ')){if(!p)continue;
+      while(largo(p)>21){if(linea){salida.push(linea);linea=''}const l=[...p];salida.push(l.slice(0,21).join(''));p=l.slice(21).join('')}
+      if(!p)continue;if(!linea)linea=p;else if(largo(linea)+1+largo(p)<=21)linea+=' '+p;else{salida.push(linea);linea=p}}
+    if(linea)salida.push(linea)}
+  return salida.slice(0,40)}
+function pantalla(tipo,texto){if(!lentes.canal||!lentes.canal.pantalla)return;
+  let b=new TextEncoder().encode(latino(texto));const max=Math.max(16,Math.min(240,lentes.mtu-4));
+  if(b.length>max){let n=max;while(n>0&&(b[n]&0xC0)===0x80)n--;b=b.slice(0,n)}   // sin partir una letra
+  const p=new Uint8Array(b.length+1);p[0]=tipo;p.set(b,1);lentes.canal.pantalla(p).catch(()=>{})}
+// el tablero: la hora y la batería, y del PC el tiempo de donde estás, el dólar y los titulares (cada 10 min)
+let tableroPC={},tableroHora=0;
+async function tablero(){if(!lentes.canal)return;
+  if(!ALOJADA&&Date.now()-tableroHora>600000){tableroHora=Date.now();
+    try{tableroPC=await (await fetch('/tablero'+enSitio(await ubicacion()))).json()}catch(e){}}
+  const ahora=new Date(),hora=ahora.getHours()+':'+String(ahora.getMinutes()).padStart(2,'0');
+  const bat=lentes.bat?' · Bat '+Math.max(0,Math.min(100,Math.round((lentes.bat-3300)/9)))+'%':'';
+  let texto='';const max=Math.min(240,lentes.mtu-4)-1,bytes=t=>new TextEncoder().encode(latino(t)).length;
+  for(const l of [hora+bat,tableroPC.clima,tableroPC.dolar,...(tableroPC.titulares||[])].filter(Boolean))   // titulares enteros
+    if(bytes(texto?texto+'\n'+l:l)<=max)texto=texto?texto+'\n'+l:l;
+  pantalla(4,texto)}
+setInterval(tablero,60000);
+function muestraFoto(blob,de='de los lentes'){quitaVacio();const c=document.createElement('div');c.className='t otro foto';const img=new Image();
+  img.src=URL.createObjectURL(blob);img.onload=baja;c.appendChild(img);const s=document.createElement('small');
+  s.textContent='Foto '+de+' · '+Math.round(blob.size/1024)+' KB';c.appendChild(s);log.appendChild(c);baja()}
+
+// conexión: Bluetooth de verdad, o el simulador
+const SIMULADOS=new URLSearchParams(location.search).get('lentes')==='simulados';
+async function abreBLE(){
+  if(!navigator.bluetooth)throw new Error('Este navegador no tiene Bluetooth web: usa Chrome en el celular, con la página por https://');
+  const disp=await navigator.bluetooth.requestDevice({filters:[{services:[UUID('0000')]}]});
+  const s=await (await disp.gatt.connect()).getPrimaryService(UUID('0000'));
+  const [cMic,cAlt,cCtl,cEst,cFoto]=await Promise.all(['0001','0002','0003','0004','0005'].map(n=>s.getCharacteristic(UUID(n))));
+  const canal={};let cola=Promise.resolve();
+  const turno=op=>{const p=cola.then(op);cola=p.catch(()=>{});return p};   // Chrome no admite dos operaciones a la vez
+  for(const [c,f] of [[cMic,'alMic'],[cEst,'alEstado'],[cFoto,'alFoto']]){
+    c.addEventListener('characteristicvaluechanged',e=>{const v=e.target.value;
+      if(canal[f])canal[f](f==='alEstado'?new TextDecoder().decode(v):v)});
+    await c.startNotifications()}
+  disp.addEventListener('gattserverdisconnected',()=>canal.alDesconectar&&canal.alDesconectar());
+  canal.orden=t=>turno(()=>cCtl.writeValueWithResponse(new TextEncoder().encode(t)));
+  canal.altavoz=b=>turno(()=>cAlt.writeValueWithoutResponse(b));
+  canal.leeEstado=()=>turno(async()=>new TextDecoder().decode(await cEst.readValue()));
+  canal.cierra=()=>disp.gatt.disconnect();
+  try{const cPan=await s.getCharacteristic(UUID('0006'));canal.pantalla=b=>turno(()=>cPan.writeValueWithResponse(b))}
+  catch(e){}                                              // un programa viejo, sin pantalla
+  return canal}
+$('bLentes').onclick=async()=>{if(lentes.canal){lentes.canal.cierra();return}
+  desbloquea();aviso.textContent='';
+  try{conectaCanal(SIMULADOS?abreSimulados():await abreBLE())}
+  catch(e){if(e.name!=='NotFoundError')aviso.textContent='No se conectan los lentes: '+(e.message||e)}};   // NotFoundError: se canceló
+function conectaCanal(c){lentes.canal=c;c.alMic=alMic;c.alEstado=alEstado;c.alFoto=alFoto;c.alDesconectar=desconectado;
+  if(m.graba)termina();m.anillo=[];m.nAnillo=0;m.sr=MUESTREO;
+  $('bLentes').textContent='Desconectar lentes';$('lVozLentes').hidden=false;$('lModoBoton').hidden=false;$('oled').hidden=!SIMULADOS;
+  c.leeEstado().then(t=>{alEstado(t);tableroHora=0;tablero()}).catch(()=>{});c.orden('modo='+(ml.on?1:0)).catch(()=>{});pintaLentes();
+  aviso.textContent='Lentes conectados'+(SIMULADOS?' (simulados)':'')}
+function desconectado(){if(!lentes.canal)return;lentes.canal=null;lentes.gen++;finVozLentes();lentes.foto=null;
+  if(m.graba)termina();m.anillo=[];m.nAnillo=0;m.sr=m.ctx?m.ctx.sampleRate:48000;
+  $('byo').classList.remove('grabando');$('bPreguntar').classList.remove('grabando');
+  $('bLentes').textContent='Conectar lentes';$('lVozLentes').hidden=true;$('lModoBoton').hidden=true;$('oled').hidden=true;pintaLentes();
+  aviso.textContent='Lentes desconectados'+(ml.on?'. Manos libres se apaga: actívalo otra vez para usar el micrófono del celular':'');
+  if(ml.on){ml.on=false;$('manos').checked=false}}
+
+// lentes simulados (?lentes=simulados): el mismo protocolo y la misma lógica que el programa del XIAO, sin Bluetooth
+function abreSimulados(){
+  const ctx=new (window.AudioContext||window.webkitAudioContext)(),canal={};
+  const s={modo:0,vol:60,mtu:256,boton:false,cola:[],previo:[],enviando:false,ultimaVoz:0,ruido:100,silencio:0,seq:0,
+    enc:{pred:0,index:0},t:0,sonando:false,fin:false,fuentes:[],reproducido:0,paquetesMic:0};
+  const avisa=t=>setTimeout(()=>canal.alEstado&&canal.alEstado(t),5);
+  const estado=()=>`ver=sim,mtu=${s.mtu},modo=${s.modo},vol=${s.vol},bat=3900,boton=${s.boton?1:0},voz=${s.sonando?1:0}`;
+  function manda(pcm,b){const n=(Math.min(160,s.mtu-9)&~1)*2;
+    for(let a=0;a<320;a+=n){s.paquetesMic++;canal.alMic&&canal.alMic(new DataView(paquete(s.seq++,s.enc,b,pcm,a,Math.min(n,320-a)).buffer));b&=~2}}
+  const reloj=setInterval(()=>{                                   // una trama de 20 ms, como tareaMicrofono()
+    let t=s.cola.shift();if(!t){t=new Int16Array(320);for(let i=0;i<320;i++)t[i]=(Math.random()-.5)*60}
+    let suma=0;for(let i=0;i<320;i++)suma+=t[i]*t[i];const rms=Math.sqrt(suma/320),ahora=Date.now();
+    if(s.sonando||ahora<s.silencio){s.previo=[];s.enviando=false;return}
+    const voz=rms>Math.max(300,s.ruido*3);if(voz)s.ultimaVoz=ahora;else if(!s.enviando)s.ruido=.95*s.ruido+.05*rms;
+    const b=(s.boton?1:0)|(voz?4:0),quiere=s.boton||s.modo===2||(s.modo===1&&s.ultimaVoz&&ahora-s.ultimaVoz<1200);
+    if(quiere&&!s.enviando){let i=2;for(const [p,f] of s.previo){manda(p,f|i);i=0}manda(t,b|i);s.previo=[];s.enviando=true}
+    else if(quiere)manda(t,b);
+    else{s.enviando=false;s.previo.push([t,b]);if(s.previo.length>15)s.previo.shift()}},20);
+  function acaba(){if(!s.sonando)return;s.sonando=false;s.fin=false;s.fuentes=[];s.silencio=Date.now()+300;avisa('voz=0')}
+  canal.altavoz=async p=>{const dv=new DataView(p.buffer,p.byteOffset,p.byteLength);
+    const pcm=decodificaAdpcm({pred:dv.getInt16(2,true),index:dv.getUint8(4)},p.subarray(6)),f=new Float32Array(pcm.length);
+    for(let i=0;i<pcm.length;i++)f[i]=pcm[i]/32768*s.vol/100;s.reproducido+=pcm.length;
+    if(!s.sonando){s.sonando=true;s.t=ctx.currentTime+0.06;avisa('voz=1')}
+    const buf=ctx.createBuffer(1,f.length,MUESTREO);buf.copyToChannel(f,0);const src=ctx.createBufferSource();
+    src.buffer=buf;src.connect(ctx.destination);src.start(Math.max(s.t,ctx.currentTime));s.t=Math.max(s.t,ctx.currentTime)+buf.duration;
+    s.fuentes.push(src);if(dv.getUint8(5)&1)s.fin=true;
+    clearTimeout(s.tFin);s.tFin=setTimeout(acaba,(s.t-ctx.currentTime)*1000+(s.fin?0:300))};
+  async function foto(){const cv=document.createElement('canvas');cv.width=640;cv.height=480;const g=cv.getContext('2d');
+    g.fillStyle='#345';g.fillRect(0,0,640,480);g.fillStyle='#fff';g.font='48px sans-serif';g.fillText('Foto simulada',170,250);
+    const d=new Uint8Array(await (await new Promise(r=>cv.toBlob(r,'image/jpeg',0.8))).arrayBuffer()),trozo=s.mtu-5;
+    for(let n=0,o=0;o<d.length;n++){const cab=n?2:6,k=Math.min(d.length-o,trozo+2-cab),p=new Uint8Array(cab+k),dv=new DataView(p.buffer);
+      dv.setUint16(0,n,true);if(!n)dv.setUint32(2,d.length,true);p.set(d.subarray(o,o+k),cab);o+=k;
+      canal.alFoto&&canal.alFoto(dv);await espera(2)}}
+  canal.orden=async t=>{const [k,v]=t.split('=');
+    if(k==='modo'){s.modo=+v;avisa('modo='+s.modo)}else if(k==='vol'){s.vol=+v;avisa('vol='+s.vol)}
+    else if(k==='callar'){s.fuentes.forEach(x=>{try{x.stop()}catch(e){}});clearTimeout(s.tFin);acaba()}
+    else if(k==='foto')foto();else if(k==='estado')avisa(estado())};
+  canal.leeEstado=async()=>estado();
+  // la OLED, dibujada en #oled con la misma lógica que dibujaPantalla() del XIAO
+  const pan={texto:'',tipo:4,desde:0,tablero:'Lentes\nEsperando al celular',lineas:[]},oled=$('oled').getContext('2d');
+  canal.pantalla=async p=>{const tipo=p[0],texto=new TextDecoder().decode(p.subarray(1));
+    if(tipo===4)pan.tablero=texto;else if(tipo===0)pan.tipo=4;else{pan.texto=texto;pan.tipo=tipo<=4?tipo:3;pan.desde=Date.now()}};
+  const dibuja=setInterval(()=>{const ahora=Date.now();
+    if(pan.tipo!==4){const n=parteLineas(pan.texto).length;
+      if(ahora-pan.desde>(pan.tipo===3?10000:Math.max(6000,4000+1500*Math.max(0,n-3))))pan.tipo=4}
+    const tab=pan.tipo===4,lineas=parteLineas(tab?pan.tablero:pan.texto),sobra=Math.max(0,lineas.length-3);let paso=0;
+    if(sobra){const k=Math.floor((ahora-(tab?0:pan.desde))/1500)%(sobra+4);paso=Math.min(Math.max(k-1,0),sobra)}
+    pan.lineas=lineas.slice(paso,paso+3);oled.fillStyle='#000';oled.fillRect(0,0,128,32);
+    oled.fillStyle='#e8f4ff';oled.font='10px monospace';pan.lineas.forEach((l,i)=>oled.fillText(l,0,8+11*i))},250);
+  canal.cierra=()=>{clearInterval(reloj);clearInterval(dibuja);ctx.close();setTimeout(()=>canal.alDesconectar&&canal.alDesconectar(),0)};
+  window.lentesSimulados={estado:s,pantalla:pan,
+    inyecta(pcm){for(let a=0;a+320<=pcm.length;a+=320)s.cola.push(pcm.slice(a,a+320))},   // lo que "oye" el micrófono
+    async oye(texto,idioma){const r=await fetch('/voz',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({texto,idioma})});this.inyecta(leeWav(await r.arrayBuffer()))},   // con la voz del PC
+    pulsa(on){s.boton=on;avisa('boton='+(on?1:0))}};
+  return canal}
+
+$('f').onsubmit=e=>{e.preventDefault();const t=$('t').value.trim();if(!t)return;$('t').value='';desbloquea();callaVoz();
+  pide('/escribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({texto:t,quien:'yo',otro:otro()})})};
+$('borrar').onclick=()=>{if(!ALOJADA)fetch('/olvida',{method:'POST'}).catch(()=>{});G.historial=[];G.charla=[];G.dicho=[];
+  log.innerHTML='';aviso.textContent='';pantalla(0,'')};
+
+// --- cerebro Gemini: la página habla directo con la API de Google, con la clave del usuario (guardada solo en este
+// celular y mandada en una cabecera, nunca en la dirección). Da los mismos eventos que el PC, así que el resto de la
+// página no cambia. La voz de los lentes sigue saliendo del PC si contesta; si no, de Gemini (TTS).
+const G={api:'https://generativelanguage.googleapis.com/v1beta/',historial:[],charla:[],dicho:[],modelos:[],voces:[]};
+const G_MODELO='gemini-2.5-flash',G_VOZ='gemini-2.5-flash-preview-tts';
+function cerebro(){return $('cerebro').value}
+function claveG(){return lee('gemini_clave')||''}
+function gModelo(){return $('gModelo').value||lee('gemini_modelo')||G_MODELO}
+function gVozModelo(){const v=$('gVoz').value||lee('gemini_voz')||G_VOZ;return v==='no'?'':v}
+function nombreIdioma(c){return (IDIOMAS_LOCAL[c]||[IDIOMAS[c]||c])[0]}
+function bcp(c){return (IDIOMAS_LOCAL[c]||['','en-US'])[1]}
+const segundos=t0=>Math.round((Date.now()-t0)/100)/10;
+async function gPide(modelo,cuerpo){
+  if(!claveG())throw new Error('Gemini: falta la clave. Ponla en «Ajustes de Gemini»');
+  let r;
+  try{r=await fetch(G.api+'models/'+encodeURIComponent(modelo)+':generateContent',{method:'POST',
+    headers:{'Content-Type':'application/json','x-goog-api-key':claveG()},body:JSON.stringify(cuerpo)})}
+  catch(e){throw new Error('Gemini: sin internet en el celular ('+e.message+')')}
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok){const msg=String((d.error&&d.error.message)||'HTTP '+r.status).slice(0,220);
+    const e=new Error(r.status===429?'Gemini: se acabó la cuota gratis por ahora; prueba en un rato ('+msg+')'
+      :r.status===400&&/api key/i.test(msg)?'Gemini: la clave no vale ('+msg+')':'Gemini: '+msg);e.status=r.status;throw e}
+  return d}
+function gTexto(d){const c=d.candidates&&d.candidates[0];
+  if(!c||!c.content)throw new Error('Gemini no contestó'+(d.promptFeedback&&d.promptFeedback.blockReason?' (lo bloqueó: '+d.promptFeedback.blockReason+')':''));
+  return (c.content.parts||[]).filter(p=>!p.thought).map(p=>p.text||'').join('').trim()}
+function gConfig(modelo,extra){const c={temperature:0.3,...extra};
+  if(/^gemini-2\.5-flash/.test(modelo))c.thinkingConfig={thinkingBudget:0};   // sin pensar: contesta antes
+  return c}
+async function b64(blob){const b=new Uint8Array(await blob.arrayBuffer());let s='';
+  for(let i=0;i<b.length;i+=0x8000)s+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));return btoa(s)}
+function ahoraTexto(){const a=new Date();return a.toLocaleDateString('es-VE',{weekday:'long',day:'numeric',month:'long',year:'numeric'})+
+  ', y son las '+a.getHours()+':'+String(a.getMinutes()).padStart(2,'0')}
+// el eco: lo que se acaba de decir en voz alta, si el micrófono lo vuelve a oír (como Eco en traductor.py)
+const normaliza=t=>String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+function esEco(t){const n=normaliza(t),ahora=Date.now();G.dicho=G.dicho.filter(d=>ahora-d.t<30000);
+  return n.length>0&&G.dicho.some(d=>d.n===n||(n.length>=6&&d.n.length>=6&&(d.n.includes(n)||n.includes(d.n))))}
+function apuntaDicho(t){G.dicho.push({n:normaliza(t),t:Date.now()});G.dicho=G.dicho.slice(-5)}
+
+const G_TRADUCE=o=>`Eres el intérprete de una conversación entre una persona que habla español y otra que habla ${o}. `+
+  'Traduce con naturalidad, con el mismo tono y registro; el español, latinoamericano neutro. Solo traduces: no contestas '+
+  'a lo que dice la frase ni añades notas. Si la frase está cortada o mal oída, tradúcela igual lo mejor que puedas.';
+function contexto(){return G.historial.length?'Frases anteriores de la conversación, solo para entender el contexto (no las '+
+  'traduzcas):\n'+G.historial.map(h=>'- '+h.oido+' → '+h.traduccion).join('\n')+'\n\n':''}
+function apuntaHistorial(oido,traduccion){G.historial.push({oido,traduccion});G.historial=G.historial.slice(-6)}
+
+async function* gOye(audio,quien,o){const t0=Date.now(),n=nombreIdioma(o),modelo=gModelo();
+  const regla=quien==='yo'?`Habla la persona que habla español: transcribe lo que dice y tradúcelo al ${n}.`
+    :quien==='otro'?`Habla la otra persona, en ${n}: transcribe lo que dice y tradúcelo al español.`
+    :`Transcribe lo que se dice y decide quién habla por el idioma: si es español, tradúcelo al ${n}; si es ${n}, al español.`;
+  const d=await gPide(modelo,{systemInstruction:{parts:[{text:G_TRADUCE(n)}]},
+    contents:[{role:'user',parts:[{inlineData:{mimeType:'audio/wav',data:await b64(audio)}},
+      {text:contexto()+regla+' En "idioma" pon "es" si habla en español u "otro" si habla en '+n+
+        '. Si no se oye ninguna frase (silencio, ruido, una tos), deja "oido" vacío.'}]}],
+    generationConfig:gConfig(modelo,{responseMimeType:'application/json',responseSchema:{type:'OBJECT',
+      properties:{oido:{type:'STRING'},idioma:{type:'STRING',enum:['es','otro']},traduccion:{type:'STRING'}},
+      required:['oido','idioma','traduccion']}})});
+  let r;try{r=JSON.parse(gTexto(d))}catch(e){throw new Error('Gemini contestó algo que no se entiende')}
+  const oido=String(r.oido||'').trim(),traduccion=String(r.traduccion||'').trim();
+  if(!oido){yield {nada:true};return}
+  if(esEco(oido)){yield {eco:oido};return}
+  const q=quien==='yo'||quien==='otro'?quien:(r.idioma==='es'?'yo':'otro'),destino=q==='yo'?o:'es';
+  yield {oido,quien:q,idioma:q==='yo'?'es':o,destino};
+  apuntaHistorial(oido,traduccion);apuntaDicho(traduccion);
+  yield {traduccion,destino,voz:bcp(destino)};
+  const t=segundos(t0);yield {tiempos:{traduccion:t,total:t}}}
+
+async function* gEscribe(texto,o){const t0=Date.now(),n=nombreIdioma(o),modelo=gModelo();
+  yield {oido:texto,quien:'yo',idioma:'es',destino:o};
+  const d=await gPide(modelo,{systemInstruction:{parts:[{text:G_TRADUCE(n)}]},
+    contents:[{role:'user',parts:[{text:contexto()+`Traduce al ${n} y contesta solo con la traducción:\n${texto}`}]}],
+    generationConfig:gConfig(modelo)});
+  const traduccion=gTexto(d).replace(/^["«“]|["»”]$/g,'').trim();
+  apuntaHistorial(texto,traduccion);apuntaDicho(traduccion);
+  yield {traduccion,destino:o,voz:bcp(o)};
+  const t=segundos(t0);yield {tiempos:{traduccion:t,total:t}}}
+
+const G_ASISTENTE=()=>'Eres el asistente de unos lentes con una pantalla diminuta y un altavoz junto al oído. Hoy es '+
+  ahoraTexto()+'. Quien te habla vive en Venezuela: si nombra un lugar sin decir el país, prefiere el de Venezuela. '+
+  'Contestas en español latinoamericano, en una o dos frases cortas, de unas 25 palabras como mucho: se leen en una '+
+  'pantalla de tres líneas y se dicen en voz alta. Sin listas, sin emojis, sin markdown y sin direcciones web. Escribe '+
+  'los números con cifras (896, 2025, 5:52 p. m.), redondeados. Si la pregunta es de actualidad (noticias, el tiempo, '+
+  'precios, el dólar en Venezuela, resultados), búscalo en Google. Si no sabes algo, dilo en pocas palabras.';
+async function* gPregunta(cuerpo,lat,lon){const t0=Date.now(),modelo=gModelo();
+  const texto=typeof cuerpo==='string'?(JSON.parse(cuerpo).texto||'').trim():'';
+  const donde=lat!=null?` (Quien pregunta está en la latitud ${lat}, longitud ${lon}.)`:'';
+  const parts=texto?[{text:texto+donde}]:[{inlineData:{mimeType:'audio/wav',data:await b64(cuerpo)}},
+    {text:'La pregunta es este audio, en español.'+donde+' Escribe primero una línea que empiece por «PREGUNTA:» con '+
+      'lo que se pregunta, tal cual, y luego otra que empiece por «RESPUESTA:» con la respuesta. Si el audio no trae '+
+      'ninguna pregunta, escribe solo «PREGUNTA:» vacía.'}];
+  if(texto)yield {pregunta:texto};
+  const base={systemInstruction:{parts:[{text:G_ASISTENTE()}]},contents:[...G.charla,{role:'user',parts}],
+    generationConfig:gConfig(modelo,{temperature:0.4})};
+  let d;
+  try{d=await gPide(modelo,{...base,tools:[{googleSearch:{}}]})}
+  catch(e){if(e.status!==400)throw e;d=await gPide(modelo,base)}      // un modelo sin búsqueda: sin ella
+  let salida=gTexto(d),pregunta=texto;
+  if(!texto){const m=/PREGUNTA:\s*(.*?)\s*(?:\n|$)([\s\S]*)/i.exec(salida);
+    pregunta=m?m[1].trim():'';salida=m?m[2].replace(/^\s*RESPUESTA:\s*/i,'').trim():salida;
+    if(!pregunta){yield {nada:true};return}
+    yield {pregunta}}
+  const busquedas=((d.candidates[0].groundingMetadata||{}).webSearchQueries)||[];
+  if(busquedas.length)yield {herramienta:'web',consulta:busquedas[0]};
+  const respuesta=salida.replace(/\s*\[\d+(,\s*\d+)*\]/g,'').replace(/\*\*/g,'').trim();
+  G.charla.push({role:'user',parts:[{text:pregunta}]},{role:'model',parts:[{text:respuesta}]});G.charla=G.charla.slice(-8);
+  apuntaDicho(respuesta);
+  yield {respuesta,voz:'es-US'};
+  yield {tiempos:{total:segundos(t0)}}}
+
+const G_MIRA={describe:'Describe en una o dos frases cortas lo más importante que se ve en la foto, como se lo dirías a '+
+  'quien lleva los lentes. Si hay un texto importante, dilo.',
+  lee:'Lee el texto de la foto: carteles, menús, letreros, etiquetas. Si no está en español, tradúcelo al español. Si es '+
+  'un menú, di los platos principales con su precio. Como mucho tres frases cortas, sin listas ni markdown. Si no hay '+
+  'texto legible, dilo.'};
+async function* gMira(foto,modo,pregunta,de){const t0=Date.now(),modelo=gModelo();
+  const pedido=pregunta?pregunta+' Contesta en una o dos frases cortas.':(G_MIRA[modo]||G_MIRA.describe);
+  const jpeg=await b64(foto);
+  const d=await gPide(modelo,{systemInstruction:{parts:[{text:'Eres los ojos de quien lleva unos lentes con cámara. '+
+      'Contestas en español latinoamericano, corto y claro: se lee en una pantalla diminuta y se dice al oído.'}]},
+    contents:[{role:'user',parts:[{inlineData:{mimeType:'image/jpeg',data:jpeg}},{text:pedido}]}],
+    generationConfig:gConfig(modelo,{temperature:0.2})});
+  const respuesta=gTexto(d).replace(/\*\*/g,'');apuntaDicho(respuesta);
+  yield {respuesta,modo,voz:'es-US'};
+  yield {tiempos:{total:segundos(t0)}};
+  // que quede en el PC con las demás (fotos_camara), si contesta: si no, solo se pierde la copia
+  if(!ALOJADA)fetch('/album',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({jpeg,modo,de,pregunta:pregunta||'',respuesta})}).catch(()=>{})}
+
+async function* gEventos(url,opciones){const u=new URL(url,location.href),q=u.searchParams,cuerpo=opciones.body;
+  if(u.pathname==='/oye')yield* gOye(cuerpo,q.get('quien')||'auto',q.get('otro')||otro());
+  else if(u.pathname==='/escribe'){const j=JSON.parse(cuerpo);yield* gEscribe(String(j.texto||'').trim(),j.otro||otro())}
+  else if(u.pathname==='/pregunta')yield* gPregunta(cuerpo,q.get('lat'),q.get('lon'));
+  else if(u.pathname==='/mira')yield* gMira(cuerpo,q.get('modo')||'describe',q.get('pregunta'),q.get('de')||'');
+  else throw new Error('Gemini no sabe hacer '+u.pathname)}
+
+// la voz de Gemini para los lentes: PCM de 16 bits a 24 kHz, que se pasa a 16 kHz
+async function gVoz(texto){const modelo=gVozModelo();
+  const d=await gPide(modelo,{contents:[{parts:[{text:texto}]}],generationConfig:{responseModalities:['AUDIO'],
+    speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Kore'}}}}});
+  const p=((d.candidates||[{}])[0].content||{parts:[]}).parts.find(x=>x.inlineData);
+  if(!p)throw new Error('Gemini no mandó la voz');
+  const sr=+((/rate=(\d+)/.exec(p.inlineData.mimeType||'')||[])[1]||24000);
+  const bin=atob(p.inlineData.data),b=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)b[i]=bin.charCodeAt(i);
+  const x=new Int16Array(b.buffer,0,b.length>>1);if(sr===MUESTREO)return x;
+  const f=sr/MUESTREO,n=Math.floor(x.length/f),o=new Int16Array(n);
+  for(let i=0;i<n;i++){const a=i*f,j=Math.floor(a),k=a-j;o[i]=x[j]*(1-k)+(x[Math.min(j+1,x.length-1)]*k)}
+  return o}
+
+// ajustes: el cerebro, la clave, el modelo y la voz
+function opcionesG(sel,lista,valor,extra){sel.innerHTML='';for(const [v,t] of [...lista.map(m=>[m,m]),...(extra||[])])sel.add(new Option(t,v));
+  if(valor&&![...sel.options].some(o=>o.value===valor))sel.add(new Option(valor,valor),0);sel.value=valor||sel.options[0].value}
+function pintaAjustesG(){opcionesG($('gModelo'),G.modelos.length?G.modelos:[G_MODELO],lee('gemini_modelo')||G_MODELO);
+  opcionesG($('gVoz'),G.voces.length?G.voces:[G_VOZ],lee('gemini_voz')||G_VOZ,[['no','Sin voz de Gemini: la del PC, o el celular']]);
+  $('gClave').value=claveG()?'••••••••':'';ponEstado()}
+async function gProbar(){const info=$('gInfo');info.className='';info.textContent='Probando...';
+  try{const r=await fetch(G.api+'models?pageSize=200',{headers:{'x-goog-api-key':claveG()}});const d=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error((d.error&&d.error.message)||'HTTP '+r.status);
+    const genera=(d.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>m.name.replace(/^models\//,''));
+    const version=m=>parseFloat((/gemini-(\d+(\.\d+)?)/.exec(m)||[])[1]||0);
+    G.modelos=genera.filter(m=>/^gemini-.*flash/.test(m)&&!/tts|image|live|audio|embedding|thinking|exp/.test(m))
+      .sort((a,b)=>version(b)-version(a)||a.length-b.length);
+    G.voces=genera.filter(m=>/^gemini-.*tts/.test(m)).sort((a,b)=>version(b)-version(a));
+    if(!lee('gemini_modelo')&&G.modelos.length)guarda('gemini_modelo',G.modelos.includes(G_MODELO)?G_MODELO:G.modelos[0]);
+    if(!lee('gemini_voz')&&G.voces.length)guarda('gemini_voz',G.voces.includes(G_VOZ)?G_VOZ:G.voces[0]);
+    pintaAjustesG();
+    const t0=Date.now(),p=await gPide(gModelo(),{contents:[{parts:[{text:'Contesta solo: listo'}]}],generationConfig:gConfig(gModelo())});
+    info.textContent='Funciona: '+gModelo()+' contestó «'+gTexto(p).slice(0,40)+'» en '+String(segundos(t0)).replace('.',',')+' s. '+
+      G.modelos.length+' modelos disponibles'+(G.voces.length?', y voz para los lentes.':'; sin modelo de voz: la de los lentes sale del PC o del celular.')}
+  catch(e){info.className='mal';info.textContent='No funciona: '+(e.message||e)}}
+if(ALOJADA){const o=$('cerebro').options[0];o.disabled=true;o.textContent='PC de casa (solo abriendo la página desde el PC)'}
+$('cerebro').value=ALOJADA||lee('cerebro')==='gemini'?'gemini':'pc';
+$('bGemini').hidden=cerebro()!=='gemini';
+if(cerebro()==='gemini'&&!claveG())$('confG').hidden=false;          // la primera vez: pedir la clave
+$('cerebro').onchange=()=>{guarda('cerebro',cerebro());$('bGemini').hidden=cerebro()!=='gemini';
+  if(cerebro()==='gemini'&&!claveG())$('confG').hidden=false;ponEstado()};
+$('bGemini').onclick=()=>{$('confG').hidden=!$('confG').hidden};
+$('gCerrar').onclick=()=>{$('confG').hidden=true};
+$('gProbar').onclick=()=>{const v=$('gClave').value.trim();if(v&&!v.startsWith('•'))guarda('gemini_clave',v);
+  if(!claveG()){$('gInfo').className='mal';$('gInfo').textContent='Pega la clave primero';return}gProbar()};
+$('gBorrar').onclick=()=>{try{localStorage.removeItem('gemini_clave')}catch(e){}$('gClave').value='';
+  $('gInfo').className='';$('gInfo').textContent='Clave borrada de este celular'};
+$('gModelo').onchange=()=>{guarda('gemini_modelo',$('gModelo').value);ponEstado()};
+$('gVoz').onchange=()=>guarda('gemini_voz',$('gVoz').value);
+pintaAjustesG();
+</script></body></html>
