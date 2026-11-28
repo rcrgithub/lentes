@@ -583,7 +583,7 @@ async function gPide(modelo,cuerpo,ya={}){            // ya: lo que ya se ha pro
     if(r.status===429&&cuerpo.tools&&!ya.sinBusqueda){
       G.sinBusquedaHasta=Date.now()+(/limit:\s*0\b/.test(completo)?86400000:Math.min(esperaCuota(d,completo),3600000));
       guarda('gemini_sin_busqueda',String(G.sinBusquedaHasta));
-      const sin={...cuerpo};delete sin.tools;return gPide(modelo,sin,{...ya,sinBusqueda:true})}
+      const e=new Error('Gemini: se acabó la búsqueda gratis');e.status=429;e.busqueda=true;throw e}   // gPregunta repite sin ella
     if(r.status===429){G.agotados[modelo]=Date.now()+esperaCuota(d,completo);
       if(!G.modelos.length)try{await gListaModelos()}catch(e){}
       const otro=gConCuota(modelo,/tts/.test(modelo)?G.voces:G.modelos);
@@ -673,13 +673,19 @@ async function* gEscribe(texto,o){const t0=Date.now(),n=nombreIdioma(o),modelo=g
   yield {traduccion,destino:o,voz:bcp(o)};
   const t=segundos(t0);yield {tiempos:{traduccion:t,total:t}}}
 
-const G_ASISTENTE=()=>'Eres el asistente de unos lentes con una pantalla diminuta y un altavoz junto al oído. Hoy es '+
+// Sin búsqueda (descansa o se agotó), Gemini decía «no tengo conexión a internet» a todo (2026-11-28): se le dice que
+// conteste con lo que sabe y solo avise en lo que sea muy reciente
+const G_SIN_BUSQUEDA=' Ahora no puedes buscar en internet: contesta con lo que sabes y con los «Datos de hoy». No digas que '+
+  'no tienes conexión ni internet. Solo si es algo muy reciente que no puedes saber (una noticia de hoy, un resultado), dilo '+
+  'en una frase corta y da lo último que sepas.';
+const G_ASISTENTE=(conBusqueda=true)=>'Eres el asistente de unos lentes con una pantalla diminuta y un altavoz junto al oído. Hoy es '+
   ahoraTexto()+'. Quien te habla vive en Venezuela: si nombra un lugar sin decir el país, prefiere el de Venezuela. '+
   'Contestas en español latinoamericano, en una o dos frases cortas, de unas 25 palabras como mucho: se leen en una '+
   'pantalla de tres líneas y se dicen en voz alta. Sin listas, sin emojis, sin markdown y sin direcciones web. Escribe '+
   'los números con cifras (896, 2025, 5:52 p. m.), redondeados. El dólar en Venezuela y el tiempo de donde está vienen '+
   'abajo, en «Datos de hoy», de fuentes fiables: úsalos tal cual, sin buscar, y haz las cuentas con cuidado. Para otras '+
-  'cosas de actualidad (noticias, precios, resultados), búscalo en Google si puedes. Si no sabes algo, dilo en pocas palabras.';
+  'cosas de actualidad (noticias, precios, resultados), búscalo en Google si puedes. Si no sabes algo, dilo en pocas palabras.'+
+  (conBusqueda?'':G_SIN_BUSQUEDA);
 // El dólar (DolarApi Venezuela) y el tiempo (Open-Meteo) los trae el celular directamente: los dos admiten CORS, son
 // gratis y no gastan la cuota de búsqueda de Gemini. El dólar se guarda 10 minutos
 const WMO={0:'despejado',1:'casi despejado',2:'parcialmente nublado',3:'nublado',45:'niebla',48:'niebla',51:'llovizna',
@@ -714,12 +720,12 @@ async function* gPregunta(cuerpo,lat,lon){const t0=Date.now(),modelo=gModelo();
   if(texto)yield {pregunta:texto};
   const hoy=await datosDeHoy(lat,lon);
   if(texto&&/d[oó]lar|bcv|bol[ií]var/i.test(texto)&&hoy.includes('Dólar'))yield {herramienta:'dolar'};
-  const base={systemInstruction:{parts:[{text:G_ASISTENTE()+hoy}]},contents:[...G.charla,{role:'user',parts}],
-    generationConfig:gConfig(modelo,{temperature:0.4})};
+  const cuerpoCon=busca=>({systemInstruction:{parts:[{text:G_ASISTENTE(busca)+hoy}]},contents:[...G.charla,{role:'user',parts}],
+    generationConfig:gConfig(modelo,{temperature:0.4}),...(busca?{tools:[{googleSearch:{}}]}:{})});
   let d;
-  if(Date.now()<G.sinBusquedaHasta)d=await gPide(modelo,base);      // la búsqueda descansa: sin ella
-  else try{d=await gPide(modelo,{...base,tools:[{googleSearch:{}}]})}
-  catch(e){if(e.status!==400)throw e;d=await gPide(modelo,base)}      // un modelo sin búsqueda: sin ella
+  if(Date.now()<G.sinBusquedaHasta)d=await gPide(modelo,cuerpoCon(false));      // la búsqueda descansa: sin ella
+  else try{d=await gPide(modelo,cuerpoCon(true))}
+  catch(e){if(!(e.busqueda||e.status===400))throw e;d=await gPide(modelo,cuerpoCon(false))}   // sin búsqueda: sin ella
   let salida=gTexto(d),pregunta=texto;
   if(!texto){const m=/PREGUNTA:\s*(.*?)\s*(?:\n|$)([\s\S]*)/i.exec(salida);
     pregunta=m?m[1].trim():'';salida=m?m[2].replace(/^\s*RESPUESTA:\s*/i,'').trim():salida;
