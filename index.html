@@ -540,7 +540,7 @@ const G={api:'https://generativelanguage.googleapis.com/v1beta/',historial:[],ch
   sinPensar:{},retirados:new Set(),agotados:{}};
 // Los de por defecto antes de probar la clave; luego manda la lista que da la clave. El 2.5-flash ya no se da a claves
 // nuevas: el 2026-11-27 Google le dijo al usuario que usara gemini-3.8-flash
-const G_MODELO='gemini-3.8-flash',G_VOZ='gemini-2.5-flash-preview-tts';
+const G_MODELO='gemini-3.5-flash-lite',G_VOZ='gemini-2.5-flash-preview-tts';
 function cerebro(){return $('cerebro').value}
 function claveG(){return lee('gemini_clave')||''}
 function gModelo(){return gConCuota($('gModelo').value||lee('gemini_modelo')||G_MODELO,G.modelos)}
@@ -577,7 +577,8 @@ async function gPide(modelo,cuerpo,ya={}){            // ya: lo que ya se ha pro
       const otro=gConCuota(modelo,/tts/.test(modelo)?G.voces:G.modelos);
       if(otro!==modelo){aviso.textContent='Gemini: se acabó la cuota gratis de '+modelo+'; mientras tanto uso '+otro;ponEstado();
         return gPide(otro,{...cuerpo,generationConfig:ajusta(otro,cuerpo.generationConfig)},ya)}
-      const e=new Error('Gemini: se acabó la cuota gratis'+(G.modelos.length>1?' de todos los modelos':'')+
+      const probados=Object.keys(G.agotados).filter(agotado);
+      const e=new Error('Gemini: se acabó la cuota gratis'+(probados.length>1?' de '+probados.join(', '):' de '+modelo)+
         ' por ahora; vuelve a probar en un rato'+(ALOJADA?'':' o usa el cerebro «PC de casa»')+' ('+msg+')');e.status=429;throw e}
     // un modelo que no admite el ajuste de pensar: sin él
     if(!ya.pensar&&r.status===400&&/thinking/i.test(completo)&&cuerpo.generationConfig&&cuerpo.generationConfig.thinkingConfig){
@@ -595,8 +596,10 @@ function gConfig(modelo,extra){const c={temperature:0.3,...extra};
   return c}
 function soloPropio(gc){const c={...gc};delete c.thinkingConfig;return c}       // lo de la llamada, sin lo del modelo
 const gVersion=m=>parseFloat((/gemini-(\d+(\.\d+)?)/.exec(m)||[])[1]||0);
-// los modelos, del mejor al peor: el más nuevo, sin «preview», y el flash antes que el lite
-const gOrden=(a,b)=>gVersion(b)-gVersion(a)||/preview/.test(a)-/preview/.test(b)||/lite/.test(a)-/lite/.test(b)||a.length-b.length;
+// El orden en que se usan: en la capa gratis manda el cupo diario. Con la clave del usuario (2026-11-27): Gemini 3.8 Flash,
+// 5 por minuto y 20 al día; Gemini 3.5 Flash Lite, 15 por minuto y 500 al día. Así que primero los lite, del más nuevo
+// al más viejo; luego los flash; los «preview» al final
+const gOrden=(a,b)=>/preview/.test(a)-/preview/.test(b)||/lite/.test(b)-/lite/.test(a)||gVersion(b)-gVersion(a)||a.length-b.length;
 async function gListaModelos(){
   const r=await fetch(G.api+'models?pageSize=200',{headers:{'x-goog-api-key':claveG()}});const d=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error((d.error&&d.error.message)||'HTTP '+r.status);
@@ -734,15 +737,18 @@ function opcionesG(sel,lista,valor,extra){sel.innerHTML='';for(const [v,t] of [.
 function pintaAjustesG(){opcionesG($('gModelo'),G.modelos.length?G.modelos:[G_MODELO],lee('gemini_modelo')||G_MODELO);
   opcionesG($('gVoz'),G.voces.length?G.voces:[G_VOZ],lee('gemini_voz')||G_VOZ,[['no','Sin voz de Gemini: la del PC, o el celular']]);
   $('gClave').value=claveG()?'••••••••':'';ponEstado()}
+// la lista de modelos de la clave (pedirla no gasta cuota): el primero, el de más cupo, salvo que el usuario haya elegido
+// otro a mano y siga en la lista
+async function eligeModelosG(){await gListaModelos();
+  if(G.modelos.length&&(lee('gemini_modelo_manual')!=='1'||!G.modelos.includes(lee('gemini_modelo')||'')))
+    guarda('gemini_modelo',G.modelos[0]);
+  if(G.voces.length&&lee('gemini_voz')!=='no'&&!G.voces.includes(lee('gemini_voz')||''))guarda('gemini_voz',G.voces[0]);
+  pintaAjustesG()}
 async function gProbar(){const info=$('gInfo');info.className='';info.textContent='Probando...';
-  try{await gListaModelos();
-    // el más nuevo, salvo que se haya elegido otro que siga en la lista
-    if(G.modelos.length&&!G.modelos.includes(lee('gemini_modelo')||''))guarda('gemini_modelo',G.modelos[0]);
-    if(G.voces.length&&lee('gemini_voz')!=='no'&&!G.voces.includes(lee('gemini_voz')||''))guarda('gemini_voz',G.voces[0]);
-    pintaAjustesG();
+  try{await eligeModelosG();
     const t0=Date.now(),p=await gPide(gModelo(),{contents:[{parts:[{text:'Contesta solo: listo'}]}],generationConfig:gConfig(gModelo())});
     info.textContent='Funciona: '+gModelo()+' contestó «'+gTexto(p).slice(0,40)+'» en '+String(segundos(t0)).replace('.',',')+' s. '+
-      G.modelos.length+' modelos disponibles'+(G.voces.length?', y voz para los lentes.':'; sin modelo de voz: la de los lentes sale del PC o del celular.')}
+      'Por orden de uso: '+G.modelos.join(', ')+'. '+(G.voces.length?'Hay voz para los lentes.':'Sin modelo de voz: la de los lentes sale del PC o del celular.')}
   catch(e){info.className='mal';info.textContent='No funciona: '+(e.message||e)}}
 if(ALOJADA){const o=$('cerebro').options[0];o.disabled=true;o.textContent='PC de casa (solo abriendo la página desde el PC)'}
 $('cerebro').value=ALOJADA||lee('cerebro')==='gemini'?'gemini':'pc';
@@ -756,7 +762,8 @@ $('gProbar').onclick=()=>{const v=$('gClave').value.trim();if(v&&!v.startsWith('
   if(!claveG()){$('gInfo').className='mal';$('gInfo').textContent='Pega la clave primero';return}gProbar()};
 $('gBorrar').onclick=()=>{try{localStorage.removeItem('gemini_clave')}catch(e){}$('gClave').value='';
   $('gInfo').className='';$('gInfo').textContent='Clave borrada de este celular'};
-$('gModelo').onchange=()=>{guarda('gemini_modelo',$('gModelo').value);ponEstado()};
+$('gModelo').onchange=()=>{guarda('gemini_modelo',$('gModelo').value);guarda('gemini_modelo_manual','1');ponEstado()};
 $('gVoz').onchange=()=>guarda('gemini_voz',$('gVoz').value);
+if(cerebro()==='gemini'&&claveG())eligeModelosG().catch(()=>{});      // al abrir: el modelo con más cupo, ya elegido
 pintaAjustesG();
 </script></body></html>

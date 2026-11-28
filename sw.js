@@ -1,4 +1,4 @@
-const CACHE='lentes-45d1eac49f';
+const CACHE='lentes-6c9183db52';
 const ARCHIVOS=['./','index.html','manifest.json','icono-192.png','icono-512.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ARCHIVOS)));self.skipWaiting()});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE).map(k=>caches.delete(k))))
