@@ -283,6 +283,15 @@ async function botonAuri(quien){
     ' (se manda al callarse, o con otro toque)';
   auri.tope=setTimeout(()=>paraAuri(true),30000)}          // como mucho 30 s
 const AURI_ACCIONES=[['play','yo'],['pause','yo'],['nexttrack','otro'],['previoustrack','pregunta']];
+// En el celular, un toque llegó como varias órdenes seguidas (la última, «previoustrack»): la segunda paraba al
+// instante lo que empezaba la primera («Muy corto»). Ahora manda la primera de cada ráfaga y las que llegan
+// hasta 1,5 s después se ignoran. Junto a la casilla salen las últimas, con los segundos desde la anterior.
+const AURI_CORTO={play:'play',pause:'pausa',nexttrack:'sig',previoustrack:'ant'},AURI_RAFAGA=1500;
+function alBotonAuri(accion,quien){const ahora=Date.now(),antes=auri.ultimo||0;auri.ultimo=ahora;
+  auri.n=(auri.n||0)+1;auri.log=(auri.log||[]).concat(AURI_CORTO[accion]+(antes?' '+((ahora-antes)/1000).toFixed(2).replace('.',',')+'s':'')).slice(-4);
+  $('auriInfo').textContent='('+auri.n+': '+auri.log.join(' · ')+')';
+  if(ahora-antes<AURI_RAFAGA)return;                          // cola de la misma pulsación
+  botonAuri(quien)}
 function sigueSonando(){if(auri.on&&auri.audio&&auri.audio.paused)auri.audio.play().catch(()=>{})}
 $('auri').onchange=async()=>{const on=$('auri').checked,ms=navigator.mediaSession;
   if(!on){auri.on=false;if(auri.quien)botonAuri(auri.quien);
@@ -298,8 +307,7 @@ $('auri').onchange=async()=>{const on=$('auri').checked,ms=navigator.mediaSessio
     ms.metadata=new MediaMetadata({title:'Traductor de los lentes',artist:'Botones: medio = Hablo yo · + = Habla el otro · − = Preguntar'});
     for(const [accion,quien] of AURI_ACCIONES)
       try{ms.setActionHandler(accion,()=>{sigueSonando();ms.playbackState='playing';
-        auri.n=(auri.n||0)+1;$('auriInfo').textContent='('+auri.n+': '+accion+')';   // qué botones llegan, para probar
-        if(auri.on)botonAuri(quien)})}catch(e){}
+        if(auri.on)alBotonAuri(accion,quien)})}catch(e){}
     ms.playbackState='playing';pideCandado();aviso.textContent=AURI_AYUDA}
   catch(e){aviso.textContent=e.message||String(e);$('auri').checked=false}};
 
