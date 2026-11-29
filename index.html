@@ -91,7 +91,7 @@ form input{flex:1;min-width:0}
 </div>
 <div class="fila">
   <label><input type="checkbox" id="manos"> Manos libres</label>
-  <label><input type="checkbox" id="auri"> Botones de los audífonos</label>
+  <label><input type="checkbox" id="auri"> Botones de los audífonos <small id="auriInfo"></small></label>
   <label><input type="checkbox" id="vozEs" checked> Leer en español</label>
   <label><input type="checkbox" id="vozOtro" checked> Leer en <span id="nombreOtro2">inglés</span></label>
   <button class="chico" id="borrar">Borrar</button>
@@ -183,7 +183,8 @@ function trozo(b){let s=0;for(let i=0;i<b.length;i++)s+=b[i]*b[i];const r=Math.s
   if(m.graba){m.graba.trozos.push(b);m.graba.n+=b.length}
   else{m.anillo.push(b);m.nAnillo+=b.length;
     while(m.anillo.length>1&&m.nAnillo-m.anillo[0].length>=PREVIO*m.sr)m.nAnillo-=m.anillo.shift().length}
-  if(ml.on&&(!m.graba||m.graba.manos))escucha(r)}
+  if(ml.on&&(!m.graba||m.graba.manos))escucha(r);
+  if(m.graba&&m.graba.auri)oyeAuri(r);else if(auri.on&&!m.graba)m.ruido=r<m.ruido?0.9*m.ruido+0.1*r:0.995*m.ruido+0.005*r}
 function empieza(quien,manos){m.graba={quien,manos,trozos:m.anillo,n:m.nAnillo,inicio:Date.now(),ultimo:Date.now()};
   m.anillo=[];m.nAnillo=0;if(lentes.canal)pantalla(3,quien==='pregunta'?'Te escucho...':'Oyendo...')}
 function termina(){const g=m.graba;m.graba=null;return g}
@@ -241,10 +242,10 @@ $('manos').onchange=async()=>{const on=$('manos').checked;
 
 // --- botones de unos audífonos Bluetooth (Media Session), sin tocar el celular:
 // un toque en el del medio = Hablo yo; mantener + (canción siguiente) = Habla el otro; mantener − (anterior) = Preguntar.
-// Se pulsa una vez para empezar y otra (cualquiera) para mandar. Chrome solo pasa los botones a la página mientras
+// Se pulsa una vez para empezar; manda sola al callarse, o antes con otro toque (cualquiera). Chrome solo pasa los botones a la página mientras
 // suena algo, así que suena en bucle un audio inaudible.
 const auri={on:false,audio:null,quien:null,tope:0,url:null};
-const AURI_AYUDA='Audífonos: toque en el del medio = Hablo yo · mantén + = Habla el otro · mantén − = Preguntar. Otro toque: enviar';
+const AURI_AYUDA='Audífonos: toque en el del medio = Hablo yo · mantén + = Habla el otro · mantén − = Preguntar. Se manda al callarse';
 function silencioWav(){const sr=8000,n=sr*10,buf=new ArrayBuffer(44+n*2),d=new DataView(buf),
     txt=(p,s)=>{for(let i=0;i<s.length;i++)d.setUint8(p+i,s.charCodeAt(i))};
   txt(0,'RIFF');d.setUint32(4,36+n*2,true);txt(8,'WAVE');txt(12,'fmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);
@@ -257,21 +258,30 @@ function pitido(sube){const c=m.ctx;if(!c)return;try{const o=c.createOscillator(
   g.gain.setValueAtTime(0.12,t);g.gain.exponentialRampToValueAtTime(0.001,t+0.18);o.connect(g);g.connect(c.destination);
   o.start(t);o.stop(t+0.2)}catch(e){}}
 const AURI_BOTON={yo:'byo',otro:'botro',pregunta:'bPreguntar'};
+// deja de oír: manda lo oído, o nada si no hubo voz
+function paraAuri(manda){if(!auri.quien)return;
+  const b=$(AURI_BOTON[auri.quien]);auri.quien=null;clearTimeout(auri.tope);b.classList.remove('grabando');
+  if(lentes.canal)lentes.canal.orden('modo='+(ml.on?1:0)).catch(()=>{});
+  if(!m.graba||!m.graba.auri)return;const g=termina();pitido(false);aviso.textContent='';
+  if(!manda){aviso.textContent='No he oído nada: vuelve a pulsar';pantalla(0,'');return}
+  if(Date.now()-g.inicio<700){aviso.textContent='Muy corto: pulsa y habla';pantalla(0,'');return}
+  if(g.quien==='pregunta')mandaPregunta(g);else mandaAudio(g)}
+// mientras oye: manda sola cuando se calla (1,2 s de silencio tras la voz), sin esperar el segundo toque.
+// Los primeros 0,3 s no cuentan: es el pitido.
+function oyeAuri(r){const g=m.graba,ahora=Date.now(),umbral=Math.max(0.015,m.ruido*3);
+  if(r>umbral&&ahora-g.inicio>300){g.ultimo=ahora;if(!g.voz)g.voz=ahora}
+  if(g.voz&&ahora-g.ultimo>1200)paraAuri(true);
+  else if(!g.voz&&ahora-g.inicio>8000)paraAuri(false)}
 async function botonAuri(quien){
-  if(auri.quien){                                            // ya oía: cualquier botón manda
-    const b=$(AURI_BOTON[auri.quien]);auri.quien=null;clearTimeout(auri.tope);b.classList.remove('grabando');
-    if(lentes.canal)lentes.canal.orden('modo='+(ml.on?1:0)).catch(()=>{});
-    if(!m.graba||!m.graba.auri)return;const g=termina();pitido(false);aviso.textContent='';
-    if(Date.now()-g.inicio<700){aviso.textContent='Muy corto: pulsa, habla y vuelve a pulsar';pantalla(0,'');return}
-    if(g.quien==='pregunta')mandaPregunta(g);else mandaAudio(g);return}
+  if(auri.quien){paraAuri(true);return}                     // ya oía: cualquier botón manda
   callaVoz();aviso.textContent='';
   try{await abreMicro()}catch(err){aviso.textContent=err.message||String(err);return}
   if(m.graba)termina();                                      // corta lo que oyera manos libres
   if(lentes.canal)lentes.canal.orden('modo=2').catch(()=>{});
   empieza(quien,false);m.graba.auri=true;auri.quien=quien;$(AURI_BOTON[quien]).classList.add('grabando');pitido(true);
-  aviso.textContent=quien==='yo'?'Te oigo: habla y vuelve a pulsar':quien==='otro'?'Oigo al otro: pulsa al terminar':
-    'Te escucho: pregunta y vuelve a pulsar';
-  auri.tope=setTimeout(()=>{if(auri.quien)botonAuri(auri.quien)},30000)}   // si se olvida de pulsar, manda a los 30 s
+  aviso.textContent=(quien==='yo'?'Te oigo':quien==='otro'?'Oigo al otro':'Te escucho: pregunta')+
+    ' (se manda al callarse, o con otro toque)';
+  auri.tope=setTimeout(()=>paraAuri(true),30000)}          // como mucho 30 s
 const AURI_ACCIONES=[['play','yo'],['pause','yo'],['nexttrack','otro'],['previoustrack','pregunta']];
 function sigueSonando(){if(auri.on&&auri.audio&&auri.audio.paused)auri.audio.play().catch(()=>{})}
 $('auri').onchange=async()=>{const on=$('auri').checked,ms=navigator.mediaSession;
@@ -287,7 +297,9 @@ $('auri').onchange=async()=>{const on=$('auri').checked,ms=navigator.mediaSessio
     a.addEventListener('pause',()=>setTimeout(sigueSonando,300));    // si Android lo pausa al abrir el micrófono
     ms.metadata=new MediaMetadata({title:'Traductor de los lentes',artist:'Botones: medio = Hablo yo · + = Habla el otro · − = Preguntar'});
     for(const [accion,quien] of AURI_ACCIONES)
-      try{ms.setActionHandler(accion,()=>{sigueSonando();ms.playbackState='playing';if(auri.on)botonAuri(quien)})}catch(e){}
+      try{ms.setActionHandler(accion,()=>{sigueSonando();ms.playbackState='playing';
+        auri.n=(auri.n||0)+1;$('auriInfo').textContent='('+auri.n+': '+accion+')';   // qué botones llegan, para probar
+        if(auri.on)botonAuri(quien)})}catch(e){}
     ms.playbackState='playing';pideCandado();aviso.textContent=AURI_AYUDA}
   catch(e){aviso.textContent=e.message||String(e);$('auri').checked=false}};
 
