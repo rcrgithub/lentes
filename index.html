@@ -168,16 +168,27 @@ const CAPTURA=`class Captura extends AudioWorkletProcessor{constructor(){super()
 process(e){const c=e[0]&&e[0][0];if(c)for(let i=0;i<c.length;i++){this.b[this.n++]=c[i];
 if(this.n===this.b.length){this.port.postMessage(this.b.slice(0));this.n=0}}return true}}
 registerProcessor('captura',Captura)`;
+// El micrófono se puede cerrar (cierraMicro) y volver a abrir: el contexto de audio y el nodo se quedan.
+// Con unos audífonos Bluetooth, mientras el micrófono está abierto van en «modo llamada» y sus botones no llegan
+// como órdenes de música: con «Botones de los audífonos» solo se abre mientras oye.
 async function abreMicro(){
   if(lentes.canal)return;                                    // oyen los lentes
-  if(m.ctx){if(m.ctx.state==='suspended')await m.ctx.resume();return}
+  if(m.stream&&m.stream.active){if(m.ctx.state==='suspended')await m.ctx.resume();return}
+  if(m.abriendo)return m.abriendo;
   if(!navigator.mediaDevices||!window.AudioWorkletNode)throw new Error('Este navegador no deja usar el micrófono aquí: abre la página por https://');
-  const ctx=new (window.AudioContext||window.webkitAudioContext)();     // antes de esperar, dentro del toque
-  const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
-  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([CAPTURA],{type:'application/javascript'})));
-  const nodo=new AudioWorkletNode(ctx,'captura'),mudo=ctx.createGain();mudo.gain.value=0;
-  ctx.createMediaStreamSource(s).connect(nodo);nodo.connect(mudo);mudo.connect(ctx.destination);
-  nodo.port.onmessage=e=>{if(!lentes.canal)trozo(e.data)};m.sr=ctx.sampleRate;m.ctx=ctx;if(ctx.state==='suspended')await ctx.resume()}
+  const ctx=m.ctx||new (window.AudioContext||window.webkitAudioContext)();     // antes de esperar, dentro del toque
+  m.abriendo=(async()=>{
+    const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+    if(!m.nodo){await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([CAPTURA],{type:'application/javascript'})));
+      const nodo=new AudioWorkletNode(ctx,'captura'),mudo=ctx.createGain();mudo.gain.value=0;
+      nodo.connect(mudo);mudo.connect(ctx.destination);nodo.port.onmessage=e=>{if(!lentes.canal&&m.stream)trozo(e.data)};m.nodo=nodo}
+    m.fuente=ctx.createMediaStreamSource(s);m.fuente.connect(m.nodo);m.stream=s;m.anillo=[];m.nAnillo=0;
+    m.sr=ctx.sampleRate;m.ctx=ctx;if(ctx.state==='suspended')await ctx.resume()})();
+  try{await m.abriendo}finally{m.abriendo=null}}
+function cierraMicro(){if(!m.stream)return;m.stream.getTracks().forEach(t=>t.stop());
+  try{m.fuente.disconnect()}catch(e){}m.stream=null;m.fuente=null;m.anillo=[];m.nAnillo=0;$('barra').style.width='0%'}
+// con los botones de los audífonos y sin manos libres, el micrófono solo está abierto mientras oye
+function cierraSiAuri(){if(auri.on&&!ml.on&&!m.graba&&!pulsado)cierraMicro()}
 function trozo(b){let s=0;for(let i=0;i<b.length;i++)s+=b[i]*b[i];const r=Math.sqrt(s/b.length);
   $('barra').style.width=Math.min(100,r*500)+'%';
   if(m.graba){m.graba.trozos.push(b);m.graba.n+=b.length}
@@ -209,7 +220,7 @@ function boton(b,quien){
     if(m.graba)termina();                                    // corta lo que estuviera oyendo manos libres
     if(lentes.canal)lentes.canal.orden('modo=2').catch(()=>{});   // que los lentes manden todo mientras tanto
     empieza(quien,false);b.classList.add('grabando')});
-  const suelta=()=>{if(pulsado!==quien)return;pulsado=null;b.classList.remove('grabando');
+  const suelta=()=>{if(pulsado!==quien)return;pulsado=null;b.classList.remove('grabando');setTimeout(cierraSiAuri,0);
     if(lentes.canal)lentes.canal.orden('modo='+(ml.on?1:0)).catch(()=>{});
     if(!m.graba||m.graba.manos||m.graba.quien!==quien)return;const g=termina();
     if(Date.now()-g.inicio<500){aviso.textContent='Mantén pulsado mientras se habla';pantalla(0,'');return}
@@ -232,7 +243,7 @@ function escucha(r){const ahora=Date.now(),umbral=Math.max(0.015,m.ruido*3),g=m.
     if(hablando||ahora-g.ultimo>900||ahora-g.inicio>20000){termina();aviso.textContent='';
       if(g.ultimo-g.inicio>=250)mandaAudio(g)}}}            // más corto: un golpe o una tos
 $('manos').onchange=async()=>{const on=$('manos').checked;
-  if(!on){ml.on=false;if(m.graba&&m.graba.manos)termina();aviso.textContent='';
+  if(!on){ml.on=false;if(m.graba&&m.graba.manos)termina();aviso.textContent='';cierraSiAuri();
     if(lentes.canal)lentes.canal.orden('modo=0').catch(()=>{});
     if(candado){candado.release().catch(()=>{});candado=null}return}
   desbloquea();
@@ -262,7 +273,7 @@ const AURI_BOTON={yo:'byo',otro:'botro',pregunta:'bPreguntar'};
 function paraAuri(manda){if(!auri.quien)return;
   const b=$(AURI_BOTON[auri.quien]);auri.quien=null;clearTimeout(auri.tope);b.classList.remove('grabando');
   if(lentes.canal)lentes.canal.orden('modo='+(ml.on?1:0)).catch(()=>{});
-  if(!m.graba||!m.graba.auri)return;const g=termina();pitido(false);aviso.textContent='';
+  if(!m.graba||!m.graba.auri){cierraSiAuri();return}const g=termina();pitido(false);aviso.textContent='';cierraSiAuri();
   if(!manda){aviso.textContent='No he oído nada: vuelve a pulsar';pantalla(0,'');return}
   if(Date.now()-g.inicio<700){aviso.textContent='Muy corto: pulsa y habla';pantalla(0,'');return}
   if(g.quien==='pregunta')mandaPregunta(g);else mandaAudio(g)}
@@ -274,8 +285,12 @@ function oyeAuri(r){const g=m.graba,ahora=Date.now(),umbral=Math.max(0.015,m.rui
   else if(!g.voz&&ahora-g.inicio>8000)paraAuri(false)}
 async function botonAuri(quien){
   if(auri.quien){paraAuri(true);return}                     // ya oía: cualquier botón manda
-  callaVoz();aviso.textContent='';
-  try{await abreMicro()}catch(err){aviso.textContent=err.message||String(err);return}
+  if(auri.empezando)return;auri.empezando=true;
+  callaVoz();aviso.textContent='Abriendo el micrófono...';
+  try{const cerrado=!m.stream;await abreMicro();
+    if(cerrado&&!lentes.canal)await espera(500)}             // que los audífonos pasen a «modo llamada» antes del pitido
+  catch(err){aviso.textContent=err.message||String(err);return}
+  finally{auri.empezando=false}
   if(m.graba)termina();                                      // corta lo que oyera manos libres
   if(lentes.canal)lentes.canal.orden('modo=2').catch(()=>{});
   empieza(quien,false);m.graba.auri=true;auri.quien=quien;$(AURI_BOTON[quien]).classList.add('grabando');pitido(true);
@@ -292,6 +307,11 @@ function alBotonAuri(accion,quien){const ahora=Date.now(),antes=auri.ultimo||0;a
   $('auriInfo').textContent='('+auri.n+': '+auri.log.join(' · ')+')';
   if(ahora-antes<AURI_RAFAGA)return;                          // cola de la misma pulsación
   botonAuri(quien)}
+// Los botones van a la pestaña que sonó la última: con la página abierta en varias pestañas, se los quedaba una
+// vieja (2026-11-28). Al marcar la casilla en una, las demás la desmarcan.
+const canalAuri='BroadcastChannel' in window?new BroadcastChannel('lentes-auri'):null;
+if(canalAuri)canalAuri.onmessage=e=>{if(e.data==='mio'&&$('auri').checked){$('auri').checked=false;$('auri').onchange();
+  aviso.textContent='Los botones de los audífonos los tiene ahora otra pestaña'}};
 function sigueSonando(){if(auri.on&&auri.audio&&auri.audio.paused)auri.audio.play().catch(()=>{})}
 $('auri').onchange=async()=>{const on=$('auri').checked,ms=navigator.mediaSession;
   if(!on){auri.on=false;if(auri.quien)botonAuri(auri.quien);
@@ -300,7 +320,7 @@ $('auri').onchange=async()=>{const on=$('auri').checked,ms=navigator.mediaSessio
     if(candado&&!ml.on){candado.release().catch(()=>{});candado=null}aviso.textContent='';return}
   if(!ms){aviso.textContent='Este navegador no pasa los botones de los audífonos a la página';$('auri').checked=false;return}
   desbloquea();
-  try{await abreMicro();
+  try{await abreMicro();if(!ml.on&&!m.graba)cierraMicro();                  // pide el permiso y deja el micrófono cerrado
     if(!auri.url)auri.url=URL.createObjectURL(silencioWav());
     const a=new Audio(auri.url);a.loop=true;await a.play();auri.audio=a;auri.on=true;
     a.addEventListener('pause',()=>setTimeout(sigueSonando,300));    // si Android lo pausa al abrir el micrófono
@@ -308,7 +328,8 @@ $('auri').onchange=async()=>{const on=$('auri').checked,ms=navigator.mediaSessio
     for(const [accion,quien] of AURI_ACCIONES)
       try{ms.setActionHandler(accion,()=>{sigueSonando();ms.playbackState='playing';
         if(auri.on)alBotonAuri(accion,quien)})}catch(e){}
-    ms.playbackState='playing';pideCandado();aviso.textContent=AURI_AYUDA}
+    ms.playbackState='playing';pideCandado();aviso.textContent=AURI_AYUDA;$('auriInfo').textContent='(0)';
+    if(canalAuri)canalAuri.postMessage('mio')}
   catch(e){aviso.textContent=e.message||String(e);$('auri').checked=false}};
 
 // --- envío y respuesta a trozos (una línea JSON por evento) ---
