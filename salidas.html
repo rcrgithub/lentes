@@ -26,6 +26,10 @@ oíste con los botones que salen. Al final, «Copiar el resultado» y me lo pega
 <button class="si" id="bPermiso">1. Permitir el micrófono</button>
 <label><input type="checkbox" id="abierto"> Dejar el micrófono abierto (como en manos libres)</label>
 <div class="caja" id="lista">Primero, el paso 1.</div>
+<p><b>Prueba 2:</b> en Android, elegir el micrófono puede cambiar también por dónde suena. Cada botón abre ese
+micrófono, espera un segundo y hace sonar los pitidos o la voz. El micrófono queda abierto hasta elegir otro.</p>
+<div class="caja" id="entradas">Primero, el paso 1.</div>
+<button id="bCerrar">Cerrar el micrófono</button>
 <div class="caja">
   <button id="bElegir">Elegir la salida con la ventana de Chrome</button>
   <button id="bVoz">Voz del celular, como ahora</button>
@@ -70,6 +74,15 @@ async function lista(){
     ent=devs.filter(d=>d.kind==='audioinput');
   apunta('Micrófonos: '+(ent.map(d=>d.label||'(sin nombre)').join(' | ')||'ninguno'));
   apunta('Salidas: '+(sal.map(d=>(d.label||'(sin nombre)')+' ['+d.deviceId.slice(0,8)+']').join(' | ')||'ninguna'));
+  const e=$('entradas');e.innerHTML='';
+  ent.forEach(d=>{const fila=document.createElement('div');fila.className='salida';const nombre=d.label||'(sin nombre)';
+    fila.innerHTML='<div class="nombre"></div>';fila.querySelector('.nombre').textContent='Micrófono «'+nombre+'»';
+    [['Pitidos (Web Audio)',()=>sonarWebAudio('default','Predeterminado')],['Pitidos (audio)',()=>sonarAudio('default','Predeterminado')],
+     ['Voz',vozCelular]].forEach(([t,f])=>{const b=document.createElement('button');b.textContent=t;
+      b.onclick=async()=>{try{await abre(d.deviceId,nombre);await new Promise(r=>setTimeout(r,1000));
+        apunta('Con el micrófono «'+nombre+'» abierto:');f()}catch(err){apunta('Abrir «'+nombre+'»: '+err.name+' '+err.message)}};
+      fila.appendChild(b)});
+    e.appendChild(fila)});
   const l=$('lista');l.innerHTML='';
   if(!sal.length){l.textContent='Chrome no enseña ninguna salida de sonido.';return}
   sal.forEach((d,i)=>{const fila=document.createElement('div');fila.className='salida';
@@ -95,10 +108,14 @@ async function sonarWebAudio(id,nombre){const que='«'+nombre+'» con Web Audio'
     setTimeout(()=>c.close(),1500);apunta('Sonar '+que+': sin error');pregunta(que)}
   catch(e){apunta('Sonar '+que+': '+e.name+' '+e.message)}}
 
-async function abre(){if(stream&&stream.active)return;
-  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
-  apunta('Micrófono abierto: '+(stream.getAudioTracks()[0].label||'(sin nombre)'))}
-function cierra(){if(!stream)return;stream.getTracks().forEach(t=>t.stop());stream=null;apunta('Micrófono cerrado')}
+let abiertoId=null;
+async function abre(id,nombre){if(stream&&stream.active&&(!id||id===abiertoId))return;
+  if(stream)cierra();
+  const audio={echoCancellation:true,noiseSuppression:true,autoGainControl:true};if(id)audio.deviceId={exact:id};
+  stream=await navigator.mediaDevices.getUserMedia({audio});abiertoId=id||null;
+  apunta('Micrófono abierto: '+(stream.getAudioTracks()[0].label||nombre||'(sin nombre)'))}
+function cierra(){if(!stream)return;stream.getTracks().forEach(t=>t.stop());stream=null;abiertoId=null;apunta('Micrófono cerrado')}
+$('bCerrar').onclick=()=>{cierra();$('abierto').checked=false};
 
 $('bPermiso').onclick=async()=>{try{await abre();await lista();if(!$('abierto').checked)cierra()}
   catch(e){apunta('Permiso: '+e.name+' '+e.message+' (sin él, las salidas salen sin nombre)');lista().catch(()=>{})}};
@@ -108,9 +125,10 @@ if(navigator.mediaDevices)navigator.mediaDevices.addEventListener('devicechange'
 $('bElegir').onclick=async()=>{try{const d=await navigator.mediaDevices.selectAudioOutput();
     apunta('Elegida: '+(d.label||'(sin nombre)'));await sonarAudio(d.deviceId,d.label||'la elegida')}
   catch(e){apunta('Elegir: '+e.name+' '+e.message)}};
-$('bVoz').onclick=()=>{if(!('speechSynthesis' in window)){apunta('Sin voz del navegador');return}
+$('bVoz').onclick=vozCelular;
+function vozCelular(){if(!('speechSynthesis' in window)){apunta('Sin voz del navegador');return}
   const u=new SpeechSynthesisUtterance('Hello, this is the voice for the other person.');u.lang='en-US';
-  speechSynthesis.speak(u);apunta('Voz del celular (como ahora)');pregunta('la voz del celular')};
+  speechSynthesis.speak(u);apunta('Voz del celular (como ahora)');pregunta('la voz del celular')}
 $('bCopiar').onclick=async()=>{try{await navigator.clipboard.writeText(reg.textContent);apunta('(copiado)')}
   catch(e){apunta('No se pudo copiar: haz una captura')}};
 </script></body></html>
