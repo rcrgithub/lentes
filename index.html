@@ -696,7 +696,7 @@ async function gPide(modelo,cuerpo,ya={}){            // ya: lo que ya se ha pro
   if(!r.ok){const completo=String((d.error&&d.error.message)||'HTTP '+r.status),msg=completo.slice(0,220);
     // Google retira modelos (el 2.5-flash ya no se da a claves nuevas, 2026-11-27): se pasa solo al que sugiere o al
     // más nuevo de la lista, se guarda y se repite la llamada una vez
-    if(!ya.modelo&&r.status!==429&&!/thinking/i.test(completo)&&/no longer available|not found|not supported|deprecated|retired|discontinued/i.test(completo)){
+    if(!ya.modelo&&r.status!==429&&!/thinking/i.test(completo)&&!(cuerpo.tools&&/tool|function/i.test(completo))&&/no longer available|not found|not supported|deprecated|retired|discontinued/i.test(completo)){
       const nuevo=await gReemplazo(modelo,completo),clave=/tts/.test(modelo)?'gemini_voz':'gemini_modelo';
       // se guarda solo si el retirado era el elegido; si era uno de paso (por cuota), no se toca la elección
       if(nuevo){if(lee(clave)===modelo)guarda(clave,nuevo);pintaAjustesG();
@@ -709,7 +709,7 @@ async function gPide(modelo,cuerpo,ya={}){            // ya: lo que ya se ha pro
     // Con la búsqueda de Google (tools), el 429 puede ser de su cuota, que va aparte (2026-11-27: «¿a cuánto está el
     // dólar?» la agotó): primero se repite en el mismo modelo sin buscar, y la búsqueda descansa un rato
     // Si la búsqueda no tiene cupo gratis («limit: 0»), descansa un día; si no, lo que diga Google (como mucho 1 h)
-    if(r.status===429&&cuerpo.tools&&!ya.sinBusqueda){
+    if(r.status===429&&cuerpo.tools&&cuerpo.tools.some(t=>t.googleSearch)&&!ya.sinBusqueda){
       G.sinBusquedaHasta=Date.now()+(/limit:\s*0\b/.test(completo)?86400000:Math.min(esperaCuota(d,completo),3600000));
       guarda('gemini_sin_busqueda',String(G.sinBusquedaHasta));
       const e=new Error('Gemini: se acabó la búsqueda gratis');e.status=429;e.busqueda=true;throw e}   // gPregunta repite sin ella
@@ -807,6 +807,57 @@ async function* gEscribe(texto,o){const t0=Date.now(),n=nombreIdioma(o),modelo=g
 const G_SIN_BUSQUEDA=' Ahora no puedes buscar en internet: contesta con lo que sabes y con los «Datos de hoy». No digas que '+
   'no tienes conexión ni internet. Solo si es algo muy reciente que no puedes saber (una noticia de hoy, un resultado), dilo '+
   'en una frase corta y da lo último que sepas.';
+// Sin Google, Gemini tiene las búsquedas del propio celular (2026-11-30): fuentes gratis que Chrome deja leer desde la
+// página (CORS). Probadas ese día: sí la Wikipedia, la API de DuckDuckGo y Open-Meteo; no Google Noticias, Bing, el
+// buscador normal de DuckDuckGo, GDELT ni Reddit, y Mojeek pide captcha
+const G_CON_PROPIAS=' No tienes Google, pero sí tres herramientas: «buscar» (la Wikipedia y DuckDuckGo: personas, lugares, '+
+  'historia, deportes, ciencia, cosas), «noticias» (la actualidad de los últimos días) y «clima» (el tiempo de otro lugar). '+
+  'Úsalas para lo que no sepas seguro o sea reciente, con una consulta corta. No digas que no tienes conexión ni internet. '+
+  'Si con ellas no lo encuentras, dilo en una frase corta y da lo último que sepas.';
+const G_HERRAMIENTAS=[{functionDeclarations:[
+  {name:'buscar',description:'Busca en la Wikipedia (en español y en inglés) y en DuckDuckGo. Para datos de personas, lugares, '+
+    'cosas, historia, ciencia, deportes y temporadas (por ejemplo «Copa Libertadores 2026»). No trae noticias del día.',
+    parameters:{type:'OBJECT',properties:{consulta:{type:'STRING',description:'Lo que se busca, en pocas palabras, como el título de un artículo'}},required:['consulta']}},
+  {name:'noticias',description:'La actualidad de los últimos días: la portada de actualidad de la Wikipedia en español y los '+
+    'resúmenes diarios de la Wikipedia en inglés (Current events).',
+    parameters:{type:'OBJECT',properties:{tema:{type:'STRING',description:'El tema, si pregunta por uno'}}}},
+  {name:'clima',description:'El tiempo de ahora, de hoy y de mañana en un lugar. El de donde está quien pregunta ya viene en «Datos de hoy».',
+    parameters:{type:'OBJECT',properties:{lugar:{type:'STRING',description:'La ciudad, con el país si hace falta'}},required:['lugar']}}]}];
+const HERR_EVENTO={buscar:'web',noticias:'noticias',clima:'tiempo'};
+const jsonDe=url=>Promise.race([fetch(url).then(r=>r.ok?r.json():null).catch(()=>null),espera(6000).then(()=>null)]);
+const textoDe=html=>{const d=new DOMParser().parseFromString(html,'text/html');d.querySelectorAll('style,script,sup.reference,.mw-editsection').forEach(x=>x.remove());
+  return d.body.innerText.replace(/[ \t]+/g,' ').replace(/\n\s*\n+/g,'\n').trim()};
+async function wikiBusca(consulta,idioma){
+  const d=await jsonDe('https://'+idioma+'.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch='+encodeURIComponent(consulta)+
+    '&gsrlimit=3&prop=extracts&exintro=1&explaintext=1&exsentences=6&format=json&origin=*&formatversion=2');
+  const p=d&&d.query&&d.query.pages||[];
+  return p.sort((a,b)=>a.index-b.index).filter(x=>x.extract).map(x=>'Wikipedia ('+idioma+'), «'+x.title+'»: '+x.extract).join('\n\n')}
+async function hBuscar(a){const consulta=String(a.consulta||'').trim();if(!consulta)return 'Falta la consulta.';
+  const [es,en,dd]=await Promise.all([wikiBusca(consulta,'es'),wikiBusca(consulta,'en'),
+    jsonDe('https://api.duckduckgo.com/?q='+encodeURIComponent(consulta)+'&format=json&no_html=1&skip_disambig=1')]);
+  const ddg=dd&&(dd.Answer||dd.AbstractText)?'DuckDuckGo: '+[dd.Heading,dd.Answer,dd.AbstractText].filter(Boolean).join('. '):'';
+  return ([ddg,es,en].filter(Boolean).join('\n\n')||'No se encontró nada con «'+consulta+'».').slice(0,6000)}
+async function hNoticias(a){
+  const parse=async(idioma,pagina)=>{const d=await jsonDe('https://'+idioma+'.wikipedia.org/w/api.php?action=parse&page='+pagina+
+    '&prop=text&format=json&origin=*&formatversion=2');return d&&d.parse?textoDe(d.parse.text):''};
+  let [es,en]=await Promise.all([parse('es','Portal:Actualidad'),parse('en','Portal:Current_events')]);
+  const k=en.indexOf('Topics in the news');if(k>0)en=en.slice(k);          // sin los avisos del portal
+  const r=[es&&'Wikipedia en español, Actualidad:\n'+es.slice(0,2500),en&&'Wikipedia en inglés, Current events (los últimos días):\n'+en.slice(0,5000)]
+    .filter(Boolean).join('\n\n');
+  return r||'No se pudo leer la actualidad ahora.'}
+async function hClima(a){const lugar=String(a.lugar||'').trim();if(!lugar)return 'Falta el lugar.';
+  const nombre=lugar.split(',')[0].trim(),pais=lugar.split(',').slice(1).join(',').trim().toLowerCase();
+  const g=await jsonDe('https://geocoding-api.open-meteo.com/v1/search?name='+encodeURIComponent(nombre)+'&count=10&language=es&format=json');
+  const rs=g&&g.results||[];if(!rs.length)return 'No encontré el lugar «'+lugar+'».';
+  const sitio=(pais&&rs.find(r=>(r.country||'').toLowerCase().includes(pais)))||rs.find(r=>r.country_code==='VE')||rs[0];   // mejor Venezuela
+  const c=await jsonDe('https://api.open-meteo.com/v1/forecast?latitude='+sitio.latitude+'&longitude='+sitio.longitude+
+    '&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&timezone=auto&forecast_days=2');
+  if(!c||!c.current)return 'No se pudo leer el tiempo ahora.';
+  const dd=c.daily,dia=(i,n)=>n+': '+(WMO[dd.weather_code[i]]||'')+', entre '+Math.round(dd.temperature_2m_min[i])+' y '+
+    Math.round(dd.temperature_2m_max[i])+' °C, '+dd.precipitation_probability_max[i]+' % de probabilidad de lluvia';
+  return sitio.name+' ('+[sitio.admin1,sitio.country].filter(Boolean).join(', ')+'), ahora: '+Math.round(c.current.temperature_2m)+
+    ' °C, '+(WMO[c.current.weather_code]||'')+'. '+dia(0,'Hoy')+'. '+dia(1,'Mañana')+'.'}
+const HERR={buscar:hBuscar,noticias:hNoticias,clima:hClima};
 const G_ASISTENTE=(conBusqueda=true)=>'Eres el asistente de unos lentes con una pantalla diminuta y un altavoz junto al oído. Hoy es '+
   ahoraTexto()+'. Quien te habla vive en Venezuela: si nombra un lugar sin decir el país, prefiere el de Venezuela. '+
   'Contestas en español latinoamericano, en una o dos frases cortas, de unas 25 palabras como mucho: se leen en una '+
@@ -814,7 +865,7 @@ const G_ASISTENTE=(conBusqueda=true)=>'Eres el asistente de unos lentes con una 
   'los números con cifras (896, 2025, 5:52 p. m.), redondeados. El dólar en Venezuela y el tiempo de donde está vienen '+
   'abajo, en «Datos de hoy», de fuentes fiables: úsalos tal cual, sin buscar, y haz las cuentas con cuidado. Para otras '+
   'cosas de actualidad (noticias, precios, resultados), búscalo en Google si puedes. Si no sabes algo, dilo en pocas palabras.'+
-  (conBusqueda?'':G_SIN_BUSQUEDA);
+  (conBusqueda===true?'':conBusqueda==='propias'?G_CON_PROPIAS:G_SIN_BUSQUEDA);
 // El dólar (DolarApi Venezuela) y el tiempo (Open-Meteo) los trae el celular directamente: los dos admiten CORS, son
 // gratis y no gastan la cuota de búsqueda de Gemini. El dólar se guarda 10 minutos
 const WMO={0:'despejado',1:'casi despejado',2:'parcialmente nublado',3:'nublado',45:'niebla',48:'niebla',51:'llovizna',
@@ -849,15 +900,29 @@ async function* gPregunta(cuerpo,lat,lon){const t0=Date.now(),modelo=gModelo();
   if(texto)yield {pregunta:texto};
   const hoy=await datosDeHoy(lat,lon);
   if(texto&&/d[oó]lar|bcv|bol[ií]var/i.test(texto)&&hoy.includes('Dólar'))yield {herramienta:'dolar'};
-  const cuerpoCon=busca=>({systemInstruction:{parts:[{text:G_ASISTENTE(busca)+hoy}]},contents:[...G.charla,{role:'user',parts}],
-    generationConfig:gConfig(modelo,{temperature:0.4}),...(busca?{tools:[{googleSearch:{}}]}:{})});
-  let d;
-  if(Date.now()<G.sinBusquedaHasta)d=await gPide(modelo,cuerpoCon(false));      // la búsqueda descansa: sin ella
-  else try{d=await gPide(modelo,cuerpoCon(true))}
-  catch(e){if(!(e.busqueda||e.status===400))throw e;d=await gPide(modelo,cuerpoCon(false))}   // sin búsqueda: sin ella
+  // busca: true (Google), 'propias' (las búsquedas del celular) o false (nada). ronda: las llamadas y sus resultados
+  const cuerpoCon=(busca,ronda=[],contestaYa=false)=>({systemInstruction:{parts:[{text:G_ASISTENTE(busca)+hoy}]},
+    contents:[...G.charla,{role:'user',parts},...ronda],generationConfig:gConfig(modelo,{temperature:0.4}),
+    ...(busca===true?{tools:[{googleSearch:{}}]}:busca==='propias'?{tools:G_HERRAMIENTAS}:{}),
+    ...(contestaYa?{toolConfig:{functionCallingConfig:{mode:'NONE'}}}:{})});
+  let d=null;
+  if(Date.now()>=G.sinBusquedaHasta)try{d=await gPide(modelo,cuerpoCon(true))}
+    catch(e){if(!(e.busqueda||e.status===400))throw e}       // la búsqueda de Google se agotó: lo de abajo
+  if(!d){const ronda=[];                                     // sin Google: las búsquedas del celular, dos rondas como mucho
+    try{for(let i=0;;i++){d=await gPide(modelo,cuerpoCon('propias',ronda,i>=2));
+      const c=d.candidates&&d.candidates[0],llamadas=((c&&c.content&&c.content.parts)||[]).filter(p=>p.functionCall);
+      if(!llamadas.length)break;
+      ronda.push(c.content);const respuestas=[];               // tal cual, con su firma de pensamiento (los 3.x la piden)
+      for(const p of llamadas){const f=p.functionCall,args=f.args||{};
+        if(HERR_EVENTO[f.name])yield {herramienta:HERR_EVENTO[f.name],consulta:args.consulta||args.lugar||args.tema||''};
+        let r;try{r=HERR[f.name]?await HERR[f.name](args):'Esa herramienta no existe.'}catch(e){r='No se pudo: '+e.message}
+        respuestas.push({functionResponse:{name:f.name,response:{resultado:r}}})}
+      ronda.push({role:'user',parts:respuestas})}}
+    catch(e){if(e.status!==400)throw e;d=await gPide(modelo,cuerpoCon(false))}}   // un modelo sin herramientas: sin buscar
   let salida=gTexto(d),pregunta=texto;
   if(!texto){const m=/PREGUNTA:\s*(.*?)\s*(?:\n|$)([\s\S]*)/i.exec(salida);
-    pregunta=m?m[1].trim():'';salida=m?m[2].replace(/^\s*RESPUESTA:\s*/i,'').trim():salida;
+    if(m){pregunta=m[1].trim();salida=m[2].replace(/^\s*RESPUESTA:\s*/i,'').trim()}
+    else pregunta=salida?'(pregunta hablada)':'';            // tras buscar, a veces contesta sin el formato
     if(!pregunta){yield {nada:true};return}
     yield {pregunta}}
   const busquedas=((d.candidates[0].groundingMetadata||{}).webSearchQueries)||[];
