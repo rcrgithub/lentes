@@ -1,0 +1,116 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Prueba de salidas</title><style>
+/* Prueba del 2026-11-30: ¿puede la página mandar la voz en el idioma del otro al altavoz del celular
+   mientras los audífonos Bluetooth están conectados? Se sube a GitHub Pages junto a index.html. */
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;padding:14px 16px 40px;background:#101418;color:#e8edf2;font-family:system-ui,sans-serif;line-height:1.4}
+h1{font-size:20px;margin:0 0 6px}
+p{margin:6px 0 12px;color:#b9cad8;font-size:14px}
+button{font:inherit;color:inherit;background:#22303a;border:1px solid #33424f;border-radius:8px;padding:9px 12px;margin:3px 4px 3px 0}
+button.si{background:#1e5b8a}
+label{display:flex;align-items:center;gap:8px;margin:8px 0}
+.caja{border:1px solid #33424f;border-radius:10px;padding:10px;margin:10px 0;background:#161c22}
+.salida{border-top:1px solid #26313b;padding:8px 0}
+.salida:first-child{border-top:0}
+.nombre{font-weight:600;overflow-wrap:anywhere}
+.id{font-size:11px;color:#90a4ae;overflow-wrap:anywhere}
+#oido{display:none}
+#oido.ver{display:block}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:#0c1014;border-radius:8px;padding:10px;min-height:60px}
+</style></head><body>
+<h1>¿Por dónde suena?</h1>
+<p>Conecta los audífonos al celular antes de empezar. Cada botón «Sonar» hace tres pitidos; después dime dónde los
+oíste con los botones que salen. Al final, «Copiar el resultado» y me lo pegas, o una captura.</p>
+
+<button class="si" id="bPermiso">1. Permitir el micrófono</button>
+<label><input type="checkbox" id="abierto"> Dejar el micrófono abierto (como en manos libres)</label>
+<div class="caja" id="lista">Primero, el paso 1.</div>
+<div class="caja">
+  <button id="bElegir">Elegir la salida con la ventana de Chrome</button>
+  <button id="bVoz">Voz del celular, como ahora</button>
+</div>
+<div class="caja" id="oido">¿Dónde sonó <b id="queSono"></b>?<br>
+  <button data-r="altavoz del celular">En el altavoz del celular</button>
+  <button data-r="audífonos">En los audífonos</button>
+  <button data-r="en los dos">En los dos</button>
+  <button data-r="no sonó">No sonó</button>
+</div>
+<button id="bCopiar">Copiar el resultado</button>
+<pre id="reg"></pre>
+<script>
+const $=id=>document.getElementById(id),reg=$('reg');
+let stream=null,pendiente=null,ctx=null;
+function apunta(t){reg.textContent+=new Date().toTimeString().slice(0,8)+'  '+t+'\n'}
+window.onerror=(m)=>apunta('ERROR '+m);
+
+apunta('Navegador: '+navigator.userAgent);
+apunta('Audio.setSinkId: '+('setSinkId' in HTMLMediaElement.prototype?'sí':'no')+
+  ' · AudioContext.setSinkId: '+(window.AudioContext&&'setSinkId' in AudioContext.prototype?'sí':'no')+
+  ' · selectAudioOutput: '+(navigator.mediaDevices&&'selectAudioOutput' in navigator.mediaDevices?'sí':'no'));
+if(!(navigator.mediaDevices&&navigator.mediaDevices.selectAudioOutput))$('bElegir').disabled=true;
+
+// tres pitidos que suben, en un WAV (para <audio>)
+function pitidos(){const sr=22050,n=Math.floor(sr*1.1),buf=new ArrayBuffer(44+n*2),d=new DataView(buf),
+    txt=(p,s)=>{for(let i=0;i<s.length;i++)d.setUint8(p+i,s.charCodeAt(i))};
+  txt(0,'RIFF');d.setUint32(4,36+n*2,true);txt(8,'WAVE');txt(12,'fmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);
+  d.setUint16(22,1,true);d.setUint32(24,sr,true);d.setUint32(28,sr*2,true);d.setUint16(32,2,true);d.setUint16(34,16,true);
+  txt(36,'data');d.setUint32(40,n*2,true);const p=new Int16Array(buf,44);
+  for(let i=0;i<n;i++){const t=i/sr,k=Math.floor(t/0.37),u=t-k*0.37;
+    const v=u<0.28?Math.sin(2*Math.PI*[523,659,784][Math.min(k,2)]*t)*Math.min(1,u*40,(0.28-u)*40):0;p[i]=v*12000}
+  return URL.createObjectURL(new Blob([buf],{type:'audio/wav'}))}
+const URL_PITIDOS=pitidos();
+
+function pregunta(que){pendiente=que;$('queSono').textContent=que;$('oido').classList.add('ver');$('oido').scrollIntoView({block:'nearest'})}
+document.querySelectorAll('#oido button').forEach(b=>b.onclick=()=>{
+  if(pendiente)apunta('  → '+pendiente+': '+b.dataset.r);pendiente=null;$('oido').classList.remove('ver')});
+
+async function lista(){
+  const devs=await navigator.mediaDevices.enumerateDevices(),sal=devs.filter(d=>d.kind==='audiooutput'),
+    ent=devs.filter(d=>d.kind==='audioinput');
+  apunta('Micrófonos: '+(ent.map(d=>d.label||'(sin nombre)').join(' | ')||'ninguno'));
+  apunta('Salidas: '+(sal.map(d=>(d.label||'(sin nombre)')+' ['+d.deviceId.slice(0,8)+']').join(' | ')||'ninguna'));
+  const l=$('lista');l.innerHTML='';
+  if(!sal.length){l.textContent='Chrome no enseña ninguna salida de sonido.';return}
+  sal.forEach((d,i)=>{const fila=document.createElement('div');fila.className='salida';
+    const nombre=d.label||'(sin nombre)';
+    fila.innerHTML='<div class="nombre"></div><div class="id"></div>';
+    fila.querySelector('.nombre').textContent=(i+1)+'. '+nombre;fila.querySelector('.id').textContent=d.deviceId;
+    const b1=document.createElement('button');b1.textContent='Sonar (audio)';b1.onclick=()=>sonarAudio(d.deviceId,nombre);
+    const b2=document.createElement('button');b2.textContent='Sonar (Web Audio)';b2.onclick=()=>sonarWebAudio(d.deviceId,nombre);
+    fila.append(b1,b2);l.appendChild(fila)})}
+
+async function sonarAudio(id,nombre){const que='«'+nombre+'» con audio';
+  try{const a=new Audio(URL_PITIDOS);if(a.setSinkId)await a.setSinkId(id);else apunta('  (sin setSinkId: suena donde quiera)');
+    await a.play();apunta('Sonar '+que+': sin error'+(a.sinkId!==undefined?' (sinkId '+(a.sinkId?a.sinkId.slice(0,8):'por defecto')+')':''));
+    pregunta(que)}
+  catch(e){apunta('Sonar '+que+': '+e.name+' '+e.message)}}
+
+async function sonarWebAudio(id,nombre){const que='«'+nombre+'» con Web Audio';
+  try{const c=new AudioContext();if(c.setSinkId)await c.setSinkId(id==='default'?'':id);else apunta('  (sin AudioContext.setSinkId)');
+    if(c.state==='suspended')await c.resume();
+    const t=c.currentTime;[523,659,784].forEach((f,k)=>{const o=c.createOscillator(),g=c.createGain();o.frequency.value=f;
+      g.gain.setValueAtTime(0.0001,t+k*0.37);g.gain.exponentialRampToValueAtTime(0.35,t+k*0.37+0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001,t+k*0.37+0.28);o.connect(g);g.connect(c.destination);o.start(t+k*0.37);o.stop(t+k*0.37+0.3)});
+    setTimeout(()=>c.close(),1500);apunta('Sonar '+que+': sin error');pregunta(que)}
+  catch(e){apunta('Sonar '+que+': '+e.name+' '+e.message)}}
+
+async function abre(){if(stream&&stream.active)return;
+  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+  apunta('Micrófono abierto: '+(stream.getAudioTracks()[0].label||'(sin nombre)'))}
+function cierra(){if(!stream)return;stream.getTracks().forEach(t=>t.stop());stream=null;apunta('Micrófono cerrado')}
+
+$('bPermiso').onclick=async()=>{try{await abre();await lista();if(!$('abierto').checked)cierra()}
+  catch(e){apunta('Permiso: '+e.name+' '+e.message+' (sin él, las salidas salen sin nombre)');lista().catch(()=>{})}};
+$('abierto').onchange=async()=>{try{if($('abierto').checked)await abre();else cierra()}catch(e){apunta('Micrófono: '+e.name+' '+e.message)}};
+if(navigator.mediaDevices)navigator.mediaDevices.addEventListener('devicechange',()=>{apunta('Cambiaron los aparatos');lista().catch(()=>{})});
+
+$('bElegir').onclick=async()=>{try{const d=await navigator.mediaDevices.selectAudioOutput();
+    apunta('Elegida: '+(d.label||'(sin nombre)'));await sonarAudio(d.deviceId,d.label||'la elegida')}
+  catch(e){apunta('Elegir: '+e.name+' '+e.message)}};
+$('bVoz').onclick=()=>{if(!('speechSynthesis' in window)){apunta('Sin voz del navegador');return}
+  const u=new SpeechSynthesisUtterance('Hello, this is the voice for the other person.');u.lang='en-US';
+  speechSynthesis.speak(u);apunta('Voz del celular (como ahora)');pregunta('la voz del celular')};
+$('bCopiar').onclick=async()=>{try{await navigator.clipboard.writeText(reg.textContent);apunta('(copiado)')}
+  catch(e){apunta('No se pudo copiar: haz una captura')}};
+</script></body></html>
