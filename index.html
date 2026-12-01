@@ -56,7 +56,7 @@ form input{flex:1;min-width:0}
 <div class="fila"><label>La otra persona habla <select id="otro"></select></label></div>
 <div class="fila">
   <button class="chico" id="bLentes">Conectar lentes</button><span id="estLentes"></span>
-  <label id="lVozLentes" hidden><input type="checkbox" id="vozLentes" checked> Voz en los lentes</label>
+  <label id="lMicLentes" hidden><input type="checkbox" id="micLentes"> Oír con su micrófono</label>
   <label id="lModoBoton" hidden>Su botón <select id="modoBoton"><option value="yo">traduce</option><option value="pregunta">pregunta</option></select></label>
 </div>
 <div class="fila">
@@ -70,7 +70,7 @@ form input{flex:1;min-width:0}
   <div class="fila0"><input type="password" id="gClave" placeholder="Clave de la API de Gemini" autocomplete="off" spellcheck="false">
     <button class="chico" id="gProbar">Guardar y probar</button></div>
   <label>Modelo <select id="gModelo"></select></label>
-  <label>Voz en los lentes <select id="gVoz"></select></label>
+  <label hidden>Voz en los lentes <select id="gVoz"></select></label><!-- sin altavoz en los lentes desde el 2026-12-01 -->
   <div id="gInfo"></div>
   <div class="fila0"><button class="chico" id="gCerrar">Cerrar</button><button class="chico" id="gBorrar">Borrar la clave</button></div>
 </div>
@@ -103,8 +103,11 @@ form input{flex:1;min-width:0}
 const $=id=>document.getElementById(id);
 const log=$('log'),aviso=$('aviso'),selOtro=$('otro');
 let IDIOMAS={es:'español',en:'inglés'},textoEstado='',pendientes=0;
-// los lentes (fase 1): canal es la conexión Bluetooth, o el simulador con ?lentes=simulados
-const lentes={canal:null,mtu:23,bat:0,ultimoPaquete:0,seqAltavoz:0,enVoz:false,gen:0,cola:Promise.resolve(),tVoz:0,foto:null};
+// los lentes: canal es la conexión Bluetooth, o el simulador con ?lentes=simulados. Desde el 2026-12-01 no llevan
+// altavoz: la voz sale siempre por el celular (los audífonos), y se oye por su micrófono solo con «Oír con su micrófono»
+const lentes={canal:null,mtu:23,bat:0,ultimoPaquete:0,foto:null,botonAbajo:false,abriendo:false};
+function oyenLentes(){return !!(lentes.canal&&$('micLentes').checked)}
+function modoLentes(n){if(lentes.canal)lentes.canal.orden('modo='+(oyenLentes()?n:0)).catch(()=>{})}
 const espera=ms=>new Promise(r=>setTimeout(r,ms));
 function guarda(k,v){try{localStorage.setItem(k,v)}catch(e){}}
 function lee(k){try{return localStorage.getItem(k)}catch(e){return null}}
@@ -149,7 +152,6 @@ function vozPara(bcp){const codigo=bcp.slice(0,2).toLowerCase(),idioma=v=>v.lang
 function desbloquea(){if(!desbloqueado&&'speechSynthesis' in window){speechSynthesis.speak(new SpeechSynthesisUtterance(''));desbloqueado=true}}
 function di(texto,bcp){if(!texto)return;
   if(!$(bcp.startsWith('es')?'vozEs':'vozOtro').checked)return;
-  if(bcp.startsWith('es')&&lentes.canal&&$('vozLentes').checked){vozEnLentes(texto);return}   // al oído, no al aire
   if(!bcp.startsWith('es')&&altavozActivo()){diAltavoz(texto,bcp);return}                     // para que lo oiga el otro
   diCelular(texto,bcp)}
 
@@ -188,7 +190,6 @@ function diCelular(texto,bcp,alFinal){
   hablando=true;speechSynthesis.speak(u)}
 function callaVoz(){if('speechSynthesis' in window)speechSynthesis.cancel();
   rutas.gen++;deAltavoz(true);
-  if(lentes.enVoz){lentes.gen++;lentes.enVoz=false;clearTimeout(lentes.tVoz);if(lentes.canal)lentes.canal.orden('callar').catch(()=>{})}
   if(hablando){hablando=false;finVoz=Date.now()}}
 
 // --- micrófono: audio crudo con 0,4 s de antes, para no cortar la primera sílaba; se manda en WAV de 16 kHz ---
@@ -202,7 +203,7 @@ registerProcessor('captura',Captura)`;
 // Con unos audífonos Bluetooth, mientras el micrófono está abierto van en «modo llamada» y sus botones no llegan
 // como órdenes de música: con «Botones de los audífonos» solo se abre mientras oye.
 async function abreMicro(){
-  if(lentes.canal)return;                                    // oyen los lentes
+  if(oyenLentes())return;                                    // oyen los lentes
   if(m.stream&&m.stream.active){if(m.ctx.state==='suspended')await m.ctx.resume();return}
   if(m.abriendo)return m.abriendo;
   if(!navigator.mediaDevices||!window.AudioWorkletNode)throw new Error('Este navegador no deja usar el micrófono aquí: abre la página por https://');
@@ -216,7 +217,7 @@ async function abreMicro(){
     buscaRutas();
     if(!m.nodo){await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([CAPTURA],{type:'application/javascript'})));
       const nodo=new AudioWorkletNode(ctx,'captura'),mudo=ctx.createGain();mudo.gain.value=0;
-      nodo.connect(mudo);mudo.connect(ctx.destination);nodo.port.onmessage=e=>{if(!lentes.canal&&m.stream)trozo(e.data)};m.nodo=nodo}
+      nodo.connect(mudo);mudo.connect(ctx.destination);nodo.port.onmessage=e=>{if(!oyenLentes()&&m.stream)trozo(e.data)};m.nodo=nodo}
     m.fuente=ctx.createMediaStreamSource(s);m.fuente.connect(m.nodo);m.stream=s;m.anillo=[];m.nAnillo=0;
     m.sr=ctx.sampleRate;m.ctx=ctx;if(ctx.state==='suspended')await ctx.resume()})();
   try{await m.abriendo}finally{m.abriendo=null}}
@@ -253,10 +254,10 @@ function boton(b,quien){
     try{await abreMicro()}catch(err){aviso.textContent=err.message||String(err);pulsado=null;return}
     if(pulsado!==quien){aviso.textContent='Micrófono listo: mantén pulsado mientras se habla';return}
     if(m.graba)termina();                                    // corta lo que estuviera oyendo manos libres
-    if(lentes.canal)lentes.canal.orden('modo=2').catch(()=>{});   // que los lentes manden todo mientras tanto
+    modoLentes(2);                                           // que los lentes manden todo mientras tanto
     empieza(quien,false);b.classList.add('grabando')});
   const suelta=()=>{if(pulsado!==quien)return;pulsado=null;b.classList.remove('grabando');setTimeout(cierraSiAuri,0);
-    if(lentes.canal)lentes.canal.orden('modo='+(ml.on?1:0)).catch(()=>{});
+    modoLentes(ml.on?1:0);
     if(!m.graba||m.graba.manos||m.graba.quien!==quien)return;const g=termina();
     if(Date.now()-g.inicio<500){aviso.textContent='Mantén pulsado mientras se habla';pantalla(0,'');return}
     if(quien==='pregunta')mandaPregunta(g);else mandaAudio(g)};
@@ -279,11 +280,11 @@ function escucha(r){const ahora=Date.now(),umbral=Math.max(0.015,m.ruido*3),g=m.
       if(g.ultimo-g.inicio>=250)mandaAudio(g)}}}            // más corto: un golpe o una tos
 $('manos').onchange=async()=>{const on=$('manos').checked;
   if(!on){ml.on=false;if(m.graba&&m.graba.manos)termina();aviso.textContent='';cierraSiAuri();
-    if(lentes.canal)lentes.canal.orden('modo=0').catch(()=>{});
+    modoLentes(0);
     if(candado){candado.release().catch(()=>{});candado=null}return}
   desbloquea();
   try{await abreMicro();ml.on=true;pideCandado();aviso.textContent='Manos libres: habla cuando quieras';
-    if(lentes.canal)lentes.canal.orden('modo=1').catch(()=>{})}
+    modoLentes(1)}
   catch(e){aviso.textContent=e.message||String(e);$('manos').checked=false}};
 
 // --- botones de unos audífonos Bluetooth (Media Session), sin tocar el celular:
@@ -307,7 +308,7 @@ const AURI_BOTON={yo:'byo',otro:'botro',pregunta:'bPreguntar'};
 // deja de oír: manda lo oído, o nada si no hubo voz
 function paraAuri(manda){if(!auri.quien)return;
   const b=$(AURI_BOTON[auri.quien]);auri.quien=null;clearTimeout(auri.tope);b.classList.remove('grabando');
-  if(lentes.canal)lentes.canal.orden('modo='+(ml.on?1:0)).catch(()=>{});
+  modoLentes(ml.on?1:0);
   if(!m.graba||!m.graba.auri){cierraSiAuri();return}const g=termina();pitido(false);aviso.textContent='';cierraSiAuri();
   if(!manda){aviso.textContent='No he oído nada: vuelve a pulsar';pantalla(0,'');return}
   if(Date.now()-g.inicio<700){aviso.textContent='Muy corto: pulsa y habla';pantalla(0,'');return}
@@ -323,11 +324,11 @@ async function botonAuri(quien){
   if(auri.empezando)return;auri.empezando=true;
   callaVoz();aviso.textContent='Abriendo el micrófono...';
   try{const cerrado=!m.stream;await abreMicro();
-    if(cerrado&&!lentes.canal)await espera(500)}             // que los audífonos pasen a «modo llamada» antes del pitido
+    if(cerrado&&!oyenLentes())await espera(500)}             // que los audífonos pasen a «modo llamada» antes del pitido
   catch(err){aviso.textContent=err.message||String(err);return}
   finally{auri.empezando=false}
   if(m.graba)termina();                                      // corta lo que oyera manos libres
-  if(lentes.canal)lentes.canal.orden('modo=2').catch(()=>{});
+  modoLentes(2);
   empieza(quien,false);m.graba.auri=true;auri.quien=quien;$(AURI_BOTON[quien]).classList.add('grabando');pitido(true);
   aviso.textContent=(quien==='yo'?'Te oigo':quien==='otro'?'Oigo al otro':'Te escucho: pregunta')+
     ' (se manda al callarse, o con otro toque)';
@@ -429,56 +430,47 @@ function leeWav(buf){const d=new DataView(buf);let o=12,sr=16000,canales=1,datos
   const f=sr/MUESTREO,n=Math.floor(datos.length/f),o16=new Int16Array(n);for(let i=0;i<n;i++)o16[i]=datos[Math.floor(i*f)];return o16}
 
 // el micrófono de los lentes entra por el mismo camino que el del celular, a 16 kHz
-function alMic(dv){lentes.ultimoPaquete=Date.now();const banderas=dv.getUint8(5);
+function alMic(dv){if(!oyenLentes())return;lentes.ultimoPaquete=Date.now();const banderas=dv.getUint8(5);
   const pcm=decodificaAdpcm({pred:dv.getInt16(2,true),index:Math.min(88,dv.getUint8(4))},new Uint8Array(dv.buffer,dv.byteOffset+6,dv.byteLength-6));
   const f=new Float32Array(pcm.length);for(let i=0;i<pcm.length;i++)f[i]=pcm[i]/32768;
   if(banderas&2&&!m.graba){m.anillo=[];m.nAnillo=0}         // ráfaga nueva: lo que había es viejo
   if(banderas&1)botonLentes(true);else if(m.graba&&m.graba.boton)botonLentes(false);
   trozo(f)}
-// el botón de los lentes es el "Hablo yo", o el "Preguntar" (se elige en "Su botón")
-function botonLentes(on){const quien=$('modoBoton').value,b=quien==='pregunta'?$('bPreguntar'):$('byo');
-  if(on){if(m.graba&&m.graba.boton)return;callaVoz();if(m.graba)termina();
+// el botón de los lentes es el "Hablo yo", o el "Preguntar" (se elige en "Su botón"). Sin «Oír con su micrófono»,
+// oye el micrófono del celular (los audífonos), que se abre al pulsar
+async function botonLentes(on){const quien=$('modoBoton').value,b=quien==='pregunta'?$('bPreguntar'):$('byo');
+  lentes.botonAbajo=on;
+  if(on){if(m.graba&&m.graba.boton||lentes.abriendo)return;callaVoz();
+    if(!oyenLentes()){lentes.abriendo=true;
+      try{await abreMicro()}catch(err){aviso.textContent=err.message||String(err);return}finally{lentes.abriendo=false}
+      if(!lentes.botonAbajo){cierraSiAuri();return}}         // lo soltó mientras se abría el micrófono
+    if(m.graba)termina();
     empieza(quien,false);m.graba.boton=b;b.classList.add('grabando');
     aviso.textContent=quien==='pregunta'?'Te escucho: pregunta lo que quieras':'Te oigo (botón de los lentes)';return}
   if(!(m.graba&&m.graba.boton))return;m.graba.boton.classList.remove('grabando');aviso.textContent='';const g=termina();
+  setTimeout(cierraSiAuri,0);
   if(Date.now()-g.inicio<500){aviso.textContent='Mantén pulsado el botón de los lentes mientras hablas';pantalla(0,'');return}
   if(g.quien==='pregunta')mandaPregunta(g);else mandaAudio(g)}
 $('modoBoton').value=lee('modoBoton')==='pregunta'?'pregunta':'yo';
 $('modoBoton').onchange=()=>guarda('modoBoton',$('modoBoton').value);
+$('micLentes').checked=lee('micLentes')==='1';
+$('micLentes').onchange=()=>{guarda('micLentes',$('micLentes').checked?'1':'0');if(!lentes.canal)return;
+  if(m.graba)termina();m.anillo=[];m.nAnillo=0;
+  if(oyenLentes()){cierraMicro();m.sr=MUESTREO}
+  else{m.sr=m.ctx?m.ctx.sampleRate:48000;if(ml.on)abreMicro().catch(e=>{aviso.textContent=e.message||String(e)})}
+  lentes.canal.orden('mic='+(oyenLentes()?1:0)).catch(()=>{});modoLentes(ml.on?1:0)};
 // en manos libres, los lentes solo mandan cuando hay sonido: sin paquetes también es silencio
-setInterval(()=>{if(!lentes.canal||Date.now()-lentes.ultimoPaquete<300)return;
+setInterval(()=>{if(!oyenLentes()||Date.now()-lentes.ultimoPaquete<300)return;
   if(m.graba&&m.graba.manos)escucha(0);else if(!m.graba&&m.nAnillo){m.anillo=[];m.nAnillo=0}},200);
 
 function alEstado(t){for(const par of String(t).split(',')){const [k,v]=par.split('=');
   if(k==='mtu')lentes.mtu=+v||lentes.mtu;
   else if(k==='bat'){if(v==='baja')aviso.textContent='Los lentes se quedan sin batería: se apagan';else lentes.bat=+v}
   else if(k==='boton')botonLentes(v==='1');
-  else if(k==='voz'&&v==='0'&&lentes.enVoz)finVozLentes();
   else if(k==='foto'&&v==='err'){lentes.foto=null;error('La cámara de los lentes ha fallado')}}
   pintaLentes()}
 function pintaLentes(){$('estLentes').textContent=lentes.canal?'Conectados'+(lentes.bat?' · '+(lentes.bat/1000).toFixed(2).replace('.',',')+' V':''):''}
 
-// voz en los lentes: la genera el PC (/voz) y va por Bluetooth, sin adelantarse más de 2 s a lo que suena
-function vozEnLentes(texto){const gen=lentes.gen;hablando=true;lentes.enVoz=true;
-  lentes.cola=lentes.cola.then(()=>gen===lentes.gen&&unaVozEnLentes(texto,gen)).catch(()=>{})}
-// La voz: la del PC si contesta (rápida y gratis); si no, con el cerebro Gemini, la voz de Gemini; si no, el celular
-async function vozPC(texto){if(ALOJADA)throw new Error('sin el PC');const r=await fetch('/voz',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({texto,idioma:'es'})});
-  if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||'HTTP '+r.status);return leeWav(await r.arrayBuffer())}
-async function unaVozEnLentes(texto,gen){
-  try{let pcm;
-    try{pcm=await vozPC(texto)}
-    catch(e){if(cerebro()!=='gemini'||!gVozModelo())throw e;pcm=await gVoz(texto)}
-    if(gen!==lentes.gen||!lentes.canal)return;
-    clearTimeout(lentes.tVoz);lentes.tVoz=setTimeout(finVozLentes,pcm.length/MUESTREO*1000+3000);   // por si no llega voz=0
-    await mandaAltavoz(pcm,gen)}
-  catch(e){if(gen!==lentes.gen)return;finVozLentes();aviso.textContent='Sin voz en los lentes ('+e.message+'): sale por el celular';
-    diCelular(texto,'es-US')}}
-async function mandaAltavoz(pcm,gen){const c=lentes.canal,bytes=Math.max(2,Math.min(160,lentes.mtu-9))&~1,n=bytes*2,
-    total=pcm.length&~1,e={pred:0,index:0},t0=performance.now();
-  for(let a=0;a<total;a+=n){if(gen!==lentes.gen||lentes.canal!==c)return;const k=Math.min(n,total-a);
-    await c.altavoz(paquete(lentes.seqAltavoz++,e,a+k>=total?1:0,pcm,a,k));
-    const adelanto=(a+k)/MUESTREO-(performance.now()-t0)/1000;if(adelanto>2)await espera((adelanto-2)*1000)}}
-function finVozLentes(){clearTimeout(lentes.tVoz);lentes.enVoz=false;hablando=false;finVoz=Date.now()}
 
 // fotos: "¿Qué ves?" y "Leer". Con los lentes, su cámara (el trozo 0 empieza con el largo total); sin ellos, la del celular
 for(const [b,modo] of [['bVes','describe'],['bLee','lee']])$(b).onclick=()=>{desbloquea();callaVoz();aviso.textContent='';
@@ -569,7 +561,7 @@ async function abreBLE(){
   if(!navigator.bluetooth)throw new Error('Este navegador no tiene Bluetooth web: usa Chrome en el celular, con la página por https://');
   const disp=await navigator.bluetooth.requestDevice({filters:[{services:[UUID('0000')]}]});
   const s=await (await disp.gatt.connect()).getPrimaryService(UUID('0000'));
-  const [cMic,cAlt,cCtl,cEst,cFoto]=await Promise.all(['0001','0002','0003','0004','0005'].map(n=>s.getCharacteristic(UUID(n))));
+  const [cMic,cCtl,cEst,cFoto]=await Promise.all(['0001','0003','0004','0005'].map(n=>s.getCharacteristic(UUID(n))));
   const canal={};let cola=Promise.resolve();
   const turno=op=>{const p=cola.then(op);cola=p.catch(()=>{});return p};   // Chrome no admite dos operaciones a la vez
   for(const [c,f] of [[cMic,'alMic'],[cEst,'alEstado'],[cFoto,'alFoto']]){
@@ -578,7 +570,6 @@ async function abreBLE(){
     await c.startNotifications()}
   disp.addEventListener('gattserverdisconnected',()=>canal.alDesconectar&&canal.alDesconectar());
   canal.orden=t=>turno(()=>cCtl.writeValueWithResponse(new TextEncoder().encode(t)));
-  canal.altavoz=b=>turno(()=>cAlt.writeValueWithoutResponse(b));
   canal.leeEstado=()=>turno(async()=>new TextDecoder().decode(await cEst.readValue()));
   canal.cierra=()=>disp.gatt.disconnect();
   try{const cPan=await s.getCharacteristic(UUID('0006'));canal.pantalla=b=>turno(()=>cPan.writeValueWithResponse(b))}
@@ -589,44 +580,35 @@ $('bLentes').onclick=async()=>{if(lentes.canal){lentes.canal.cierra();return}
   try{conectaCanal(SIMULADOS?abreSimulados():await abreBLE())}
   catch(e){if(e.name!=='NotFoundError')aviso.textContent='No se conectan los lentes: '+(e.message||e)}};   // NotFoundError: se canceló
 function conectaCanal(c){lentes.canal=c;c.alMic=alMic;c.alEstado=alEstado;c.alFoto=alFoto;c.alDesconectar=desconectado;
-  if(m.graba)termina();m.anillo=[];m.nAnillo=0;m.sr=MUESTREO;
-  $('bLentes').textContent='Desconectar lentes';$('lVozLentes').hidden=false;$('lModoBoton').hidden=false;$('oled').hidden=!SIMULADOS;
-  c.leeEstado().then(t=>{alEstado(t);tableroHora=0;tablero()}).catch(()=>{});c.orden('modo='+(ml.on?1:0)).catch(()=>{});pintaLentes();
+  if(oyenLentes()){if(m.graba)termina();m.anillo=[];m.nAnillo=0;m.sr=MUESTREO}
+  $('bLentes').textContent='Desconectar lentes';$('lMicLentes').hidden=false;$('lModoBoton').hidden=false;$('oled').hidden=!SIMULADOS;
+  c.leeEstado().then(t=>{alEstado(t);tableroHora=0;tablero()}).catch(()=>{});
+  c.orden('mic='+(oyenLentes()?1:0)).catch(()=>{});modoLentes(ml.on?1:0);pintaLentes();
   aviso.textContent='Lentes conectados'+(SIMULADOS?' (simulados)':'')}
-function desconectado(){if(!lentes.canal)return;lentes.canal=null;lentes.gen++;finVozLentes();lentes.foto=null;
-  if(m.graba)termina();m.anillo=[];m.nAnillo=0;m.sr=m.ctx?m.ctx.sampleRate:48000;
-  $('byo').classList.remove('grabando');$('bPreguntar').classList.remove('grabando');
-  $('bLentes').textContent='Conectar lentes';$('lVozLentes').hidden=true;$('lModoBoton').hidden=true;$('oled').hidden=true;pintaLentes();
-  aviso.textContent='Lentes desconectados'+(ml.on?'. Manos libres se apaga: actívalo otra vez para usar el micrófono del celular':'');
-  if(ml.on){ml.on=false;$('manos').checked=false}}
+function desconectado(){if(!lentes.canal)return;const oian=oyenLentes();lentes.canal=null;lentes.foto=null;lentes.botonAbajo=false;
+  if(m.graba&&(oian||m.graba.boton)){if(m.graba.boton)m.graba.boton.classList.remove('grabando');termina();setTimeout(cierraSiAuri,0)}
+  if(oian){m.anillo=[];m.nAnillo=0;m.sr=m.ctx?m.ctx.sampleRate:48000}
+  $('bLentes').textContent='Conectar lentes';$('lMicLentes').hidden=true;$('lModoBoton').hidden=true;$('oled').hidden=true;pintaLentes();
+  aviso.textContent='Lentes desconectados'+(ml.on&&oian?'. Manos libres se apaga: actívalo otra vez para usar el micrófono del celular':'');
+  if(ml.on&&oian){ml.on=false;$('manos').checked=false}}
 
 // lentes simulados (?lentes=simulados): el mismo protocolo y la misma lógica que el programa del XIAO, sin Bluetooth
 function abreSimulados(){
   const ctx=new (window.AudioContext||window.webkitAudioContext)(),canal={};
-  const s={modo:0,vol:60,mtu:256,boton:false,cola:[],previo:[],enviando:false,ultimaVoz:0,ruido:100,silencio:0,seq:0,
-    enc:{pred:0,index:0},t:0,sonando:false,fin:false,fuentes:[],reproducido:0,paquetesMic:0};
+  const s={modo:0,mic:false,mtu:256,boton:false,cola:[],previo:[],enviando:false,ultimaVoz:0,ruido:100,seq:0,
+    enc:{pred:0,index:0},paquetesMic:0};
   const avisa=t=>setTimeout(()=>canal.alEstado&&canal.alEstado(t),5);
-  const estado=()=>`ver=sim,mtu=${s.mtu},modo=${s.modo},vol=${s.vol},bat=3900,boton=${s.boton?1:0},voz=${s.sonando?1:0}`;
+  const estado=()=>`ver=sim,mtu=${s.mtu},modo=${s.modo},mic=${s.mic?1:0},bat=3900,boton=${s.boton?1:0}`;
   function manda(pcm,b){const n=(Math.min(160,s.mtu-9)&~1)*2;
     for(let a=0;a<320;a+=n){s.paquetesMic++;canal.alMic&&canal.alMic(new DataView(paquete(s.seq++,s.enc,b,pcm,a,Math.min(n,320-a)).buffer));b&=~2}}
   const reloj=setInterval(()=>{                                   // una trama de 20 ms, como tareaMicrofono()
     let t=s.cola.shift();if(!t){t=new Int16Array(320);for(let i=0;i<320;i++)t[i]=(Math.random()-.5)*60}
     let suma=0;for(let i=0;i<320;i++)suma+=t[i]*t[i];const rms=Math.sqrt(suma/320),ahora=Date.now();
-    if(s.sonando||ahora<s.silencio){s.previo=[];s.enviando=false;return}
     const voz=rms>Math.max(300,s.ruido*3);if(voz)s.ultimaVoz=ahora;else if(!s.enviando)s.ruido=.95*s.ruido+.05*rms;
-    const b=(s.boton?1:0)|(voz?4:0),quiere=s.boton||s.modo===2||(s.modo===1&&s.ultimaVoz&&ahora-s.ultimaVoz<1200);
+    const b=(s.boton?1:0)|(voz?4:0),quiere=s.mic&&(s.boton||s.modo===2||(s.modo===1&&s.ultimaVoz&&ahora-s.ultimaVoz<1200));
     if(quiere&&!s.enviando){let i=2;for(const [p,f] of s.previo){manda(p,f|i);i=0}manda(t,b|i);s.previo=[];s.enviando=true}
     else if(quiere)manda(t,b);
     else{s.enviando=false;s.previo.push([t,b]);if(s.previo.length>15)s.previo.shift()}},20);
-  function acaba(){if(!s.sonando)return;s.sonando=false;s.fin=false;s.fuentes=[];s.silencio=Date.now()+300;avisa('voz=0')}
-  canal.altavoz=async p=>{const dv=new DataView(p.buffer,p.byteOffset,p.byteLength);
-    const pcm=decodificaAdpcm({pred:dv.getInt16(2,true),index:dv.getUint8(4)},p.subarray(6)),f=new Float32Array(pcm.length);
-    for(let i=0;i<pcm.length;i++)f[i]=pcm[i]/32768*s.vol/100;s.reproducido+=pcm.length;
-    if(!s.sonando){s.sonando=true;s.t=ctx.currentTime+0.06;avisa('voz=1')}
-    const buf=ctx.createBuffer(1,f.length,MUESTREO);buf.copyToChannel(f,0);const src=ctx.createBufferSource();
-    src.buffer=buf;src.connect(ctx.destination);src.start(Math.max(s.t,ctx.currentTime));s.t=Math.max(s.t,ctx.currentTime)+buf.duration;
-    s.fuentes.push(src);if(dv.getUint8(5)&1)s.fin=true;
-    clearTimeout(s.tFin);s.tFin=setTimeout(acaba,(s.t-ctx.currentTime)*1000+(s.fin?0:300))};
   async function foto(){const cv=document.createElement('canvas');cv.width=640;cv.height=480;const g=cv.getContext('2d');
     g.fillStyle='#345';g.fillRect(0,0,640,480);g.fillStyle='#fff';g.font='48px sans-serif';g.fillText('Foto simulada',170,250);
     const d=new Uint8Array(await (await new Promise(r=>cv.toBlob(r,'image/jpeg',0.8))).arrayBuffer()),trozo=s.mtu-5;
@@ -634,8 +616,7 @@ function abreSimulados(){
       dv.setUint16(0,n,true);if(!n)dv.setUint32(2,d.length,true);p.set(d.subarray(o,o+k),cab);o+=k;
       canal.alFoto&&canal.alFoto(dv);await espera(2)}}
   canal.orden=async t=>{const [k,v]=t.split('=');
-    if(k==='modo'){s.modo=+v;avisa('modo='+s.modo)}else if(k==='vol'){s.vol=+v;avisa('vol='+s.vol)}
-    else if(k==='callar'){s.fuentes.forEach(x=>{try{x.stop()}catch(e){}});clearTimeout(s.tFin);acaba()}
+    if(k==='modo'){s.modo=+v;avisa('modo='+s.modo)}else if(k==='mic'){s.mic=v==='1';avisa('mic='+(s.mic?1:0))}
     else if(k==='foto')foto();else if(k==='estado')avisa(estado())};
   canal.leeEstado=async()=>estado();
   // la OLED, dibujada en #oled con la misma lógica que dibujaPantalla() del XIAO
@@ -989,7 +970,7 @@ async function gProbar(){const info=$('gInfo');info.className='';info.textConten
   try{await eligeModelosG();
     const t0=Date.now(),p=await gPide(gModelo(),{contents:[{parts:[{text:'Contesta solo: listo'}]}],generationConfig:gConfig(gModelo())});
     info.textContent='Funciona: '+gModelo()+' contestó «'+gTexto(p).slice(0,40)+'» en '+String(segundos(t0)).replace('.',',')+' s. '+
-      'Por orden de uso: '+G.modelos.join(', ')+'. '+(G.voces.length?'Hay voz para los lentes.':'Sin modelo de voz: la de los lentes sale del PC o del celular.')}
+      'Por orden de uso: '+G.modelos.join(', ')+'.'}
   catch(e){info.className='mal';info.textContent='No funciona: '+(e.message||e)}}
 if(ALOJADA){const o=$('cerebro').options[0];o.disabled=true;o.textContent='PC de casa (solo abriendo la página desde el PC)'}
 $('cerebro').value=ALOJADA||lee('cerebro')==='gemini'?'gemini':'pc';
