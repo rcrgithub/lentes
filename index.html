@@ -41,6 +41,10 @@ form input{flex:1;min-width:0}
 #grande{position:fixed;inset:0;background:#000;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center;cursor:pointer}
 #grandeT{font-size:clamp(30px,9vw,72px);font-weight:700;line-height:1.2;overflow-wrap:anywhere}
 #grande small{color:#90a4ae;font-size:14px}
+/* modo bolsillo: todo negro (en la pantalla OLED casi no gasta) y sin toques, pero la página sigue delante */
+#bolsillo{position:fixed;inset:0;z-index:9;background:#000;color:#3a3a3a;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#bolsilloT{font-size:15px;min-height:20px}#bolsillo small{font-size:12px;color:#262626}
+.charla #byo,.charla #botro{background:#2d2547}
 #estLentes{font-size:13px;color:#90a4ae}
 .foto img{max-width:100%;border-radius:8px;display:block}
 .asis{align-self:flex-start;background:#2d2547}
@@ -60,7 +64,7 @@ form input{flex:1;min-width:0}
   <label id="lModoBoton" hidden>Su botón <select id="modoBoton"><option value="yo">traduce</option><option value="pregunta">pregunta</option></select></label>
 </div>
 <div class="fila">
-  <label>Cerebro <select id="cerebro"><option value="pc">PC de casa (gemma)</option><option value="gemini">Gemini, directo desde el celular</option></select></label>
+  <label>Cerebro <select id="cerebro"><option value="pc">PC de casa (gemma)</option><option value="gemini">Gemini, directo desde el celular</option><option value="rosty">Rosty para conversar (traduce gemma)</option></select></label>
   <button class="chico" id="bGemini" hidden>Ajustes de Gemini</button>
 </div>
 <div id="confG" class="conf" hidden>
@@ -90,6 +94,8 @@ form input{flex:1;min-width:0}
   <button class="hablar" id="botro">Habla el otro<br><small id="nombreOtro">inglés</small></button>
 </div>
 <div class="fila">
+  <label><input type="checkbox" id="charla"> Solo conversar</label>
+  <button class="chico" id="bBolsillo">Bolsillo</button>
   <label><input type="checkbox" id="manos"> Manos libres</label>
   <label><input type="checkbox" id="auri"> Botones de los audífonos <small id="auriInfo"></small></label>
   <label><input type="checkbox" id="vozEs" checked> Leer en español</label>
@@ -99,6 +105,7 @@ form input{flex:1;min-width:0}
 </div>
 <form id="f"><input type="text" id="t" placeholder="Escribe para traducir o preguntar" autocomplete="off"><button class="chico">Traducir</button><button type="button" class="chico" id="bPreguntaTexto">Preguntar</button></form>
 <div id="grande" hidden><div id="grandeT"></div><small>Toca para volver</small></div>
+<div id="bolsillo" hidden><div id="bolsilloT"></div><small>Mantén pulsado 2 s para salir</small></div>
 <script>
 const $=id=>document.getElementById(id);
 const log=$('log'),aviso=$('aviso'),selOtro=$('otro');
@@ -115,7 +122,7 @@ function otro(){return selOtro.value||'en'}
 function nombraOtro(){const n=IDIOMAS[otro()]||otro();$('nombreOtro').textContent=n;$('nombreOtro2').textContent=n;$('nombreOtro3').textContent=n}
 function pintaEstado(){$('est').textContent=pendientes?'Traduciendo...':textoEstado}
 function ponEstado(){textoEstado=cerebro()==='gemini'?'Gemini · '+gModelo()+(estadoPC||ALOJADA?'':' · PC apagado')
-  :(estadoPC||'Sin conexión con el PC');pintaEstado()}
+  :estadoPC?estadoPC+(cerebro()==='rosty'?' · conversa Rosty':''):'Sin conexión con el PC';pintaEstado()}
 // los idiomas y sus voces, por si el PC no contesta (con Gemini se puede traducir sin él): los mismos que traduce.py
 const IDIOMAS_LOCAL={es:['español','es-US'],en:['inglés','en-US'],pt:['portugués','pt-BR'],fr:['francés','fr-FR'],
   it:['italiano','it-IT'],de:['alemán','de-DE'],nl:['neerlandés','nl-NL'],ru:['ruso','ru-RU'],zh:['chino','zh-CN'],
@@ -244,7 +251,11 @@ function wav(g){const x=new Float32Array(g.n);let o=0;for(const t of g.trozos){x
   d.setUint16(22,1,true);d.setUint32(24,MUESTREO,true);d.setUint32(28,MUESTREO*2,true);d.setUint16(32,2,true);
   d.setUint16(34,16,true);txt(36,'data');d.setUint32(40,n*2,true);new Int16Array(buf,44).set(pcm);
   return new Blob([buf],{type:'audio/wav'})}
-function mandaAudio(g){pide('/oye?otro='+otro()+'&quien='+g.quien,{method:'POST',headers:{'Content-Type':'audio/wav'},body:wav(g)})}
+// «Solo conversar» (2026-12-04): todo lo que se oye va como pregunta al cerebro elegido, con cualquier botón (los de la
+// pantalla, los de los audífonos o el de los lentes) y en manos libres. Se recuerda en el celular.
+function soloCharla(){return $('charla').checked}
+function mandaAudio(g){if(soloCharla()){mandaPregunta(g);return}
+  pide('/oye?otro='+otro()+'&quien='+g.quien,{method:'POST',headers:{'Content-Type':'audio/wav'},body:wav(g)})}
 
 // --- mantener pulsado: el botón dice quién habla ---
 let pulsado=null;
@@ -506,6 +517,9 @@ $('bPreguntaTexto').onclick=async()=>{const t=$('t').value.trim();if(!t){aviso.t
   pideAsistente('/pregunta'+enSitio(u),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({texto:t})},'')};
 const BUSCA={web:'buscando en internet',tiempo:'mirando el tiempo',dolar:'mirando el dólar',noticias:'mirando las noticias'};
 async function pideAsistente(url,opciones,titulo){pendientes++;pintaEstado();quitaVacio();pantalla(3,'Pensando...');
+  // con el cerebro «Rosty», las preguntas (no las fotos ni las traducciones) las contesta Rosty, en el PC
+  const quienContesta=cerebro()==='gemini'?'Gemini':cerebro()==='rosty'&&url.startsWith('/pregunta')?'Rosty':'Asistente';
+  if(quienContesta==='Rosty')url+=(url.includes('?')?'&':'?')+'cerebro=rosty';
   const c=document.createElement('div');c.className='t asis';
   c.innerHTML='<div class="tr">Pensando...</div><div class="or"></div><small></small>';c.querySelector('.or').textContent=titulo;
   c.onclick=()=>{if(c.dataset.listo){$('grandeT').textContent=c.querySelector('.tr').textContent;$('grande').hidden=false}};
@@ -514,12 +528,14 @@ async function pideAsistente(url,opciones,titulo){pendientes++;pintaEstado();qui
         if(d.nada){c.remove();aviso.textContent='No he oído nada';pantalla(0,'');return}
         if(d.error){c.remove();error(d.error);pantalla(0,'');return}
         if(d.pregunta!==undefined)c.querySelector('.or').textContent='Tú: '+d.pregunta;
+        if(d.aviso){c.querySelector('small').textContent=d.aviso;aviso.textContent=d.aviso}
         if(d.herramienta&&BUSCA[d.herramienta]){busco=BUSCA[d.herramienta]+(d.consulta?' («'+d.consulta+'»)':'');
-          c.querySelector('small').textContent='Asistente · '+busco;pantalla(3,BUSCA[d.herramienta][0].toUpperCase()+BUSCA[d.herramienta].slice(1)+'...')}
+          c.querySelector('small').textContent=quienContesta+' · '+busco;pantalla(3,BUSCA[d.herramienta][0].toUpperCase()+BUSCA[d.herramienta].slice(1)+'...')}
         if(d.respuesta!==undefined){c.querySelector('.tr').textContent=d.respuesta;c.dataset.listo='1';pantalla(2,d.respuesta);
           if($('vozEs').checked)di(d.respuesta,'es-US')}
         if(d.tiempos){const s=x=>String(x).replace('.',',')+' s',t=d.tiempos;
-          c.querySelector('small').textContent=(cerebro()==='gemini'?'Gemini':'Asistente')+(busco?' · '+busco:'')+' · '+(t.oido!=null?'oído '+s(t.oido)+' · ':'')+'total '+s(t.total)}
+          if(d.aviso===undefined&&aviso.textContent.startsWith('Despertando'))aviso.textContent='';
+          c.querySelector('small').textContent=quienContesta+(busco?' · '+busco:'')+' · '+(t.oido!=null?'oído '+s(t.oido)+' · ':'')+'total '+s(t.total)}
         baja()}}
   catch(e){c.remove();error(fallo(e));pantalla(0,'')}
   finally{pendientes--;pintaEstado()}}
@@ -972,8 +988,9 @@ async function gProbar(){const info=$('gInfo');info.className='';info.textConten
     info.textContent='Funciona: '+gModelo()+' contestó «'+gTexto(p).slice(0,40)+'» en '+String(segundos(t0)).replace('.',',')+' s. '+
       'Por orden de uso: '+G.modelos.join(', ')+'.'}
   catch(e){info.className='mal';info.textContent='No funciona: '+(e.message||e)}}
-if(ALOJADA){const o=$('cerebro').options[0];o.disabled=true;o.textContent='PC de casa (solo abriendo la página desde el PC)'}
-$('cerebro').value=ALOJADA||lee('cerebro')==='gemini'?'gemini':'pc';
+if(ALOJADA){const o=$('cerebro').options[0];o.disabled=true;o.textContent='PC de casa (solo abriendo la página desde el PC)';
+  const r=$('cerebro').options[2];r.disabled=true;r.textContent='Rosty (solo abriendo la página desde el PC)'}
+$('cerebro').value=ALOJADA||lee('cerebro')==='gemini'?'gemini':lee('cerebro')==='rosty'?'rosty':'pc';
 $('bGemini').hidden=cerebro()!=='gemini';
 if(cerebro()==='gemini'&&!claveG())$('confG').hidden=false;          // la primera vez: pedir la clave
 $('cerebro').onchange=()=>{guarda('cerebro',cerebro());$('bGemini').hidden=cerebro()!=='gemini';
@@ -988,4 +1005,33 @@ $('gModelo').onchange=()=>{guarda('gemini_modelo',$('gModelo').value);guarda('ge
 $('gVoz').onchange=()=>guarda('gemini_voz',$('gVoz').value);
 if(cerebro()==='gemini'&&claveG())eligeModelosG().catch(()=>{});      // al abrir: el modelo con más cupo, ya elegido
 pintaAjustesG();
+
+// «Solo conversar», recordado en el celular: los botones grandes pasan a ser «Hablar» (pregunta)
+function pintaCharla(){const on=soloCharla();document.body.classList.toggle('charla',on);
+  $('byo').firstChild.textContent=on?'Hablar':'Hablo yo';$('botro').firstChild.textContent=on?'Hablar':'Habla el otro';
+  $('vacio')&&($('vacio').innerHTML=on?'<b>Solo conversar</b>: lo que digas, con cualquier botón o en manos libres, '+
+    'va como pregunta a '+(cerebro()==='rosty'?'Rosty':cerebro()==='gemini'?'Gemini':'gemma')+'. No traduce.'
+    :'Mantén pulsado <b>Hablo yo</b> o <b>Habla el otro</b> mientras se habla, o activa <b>Manos libres</b> y la página '+
+     'decide quién habla por el idioma.<br><br>Toca una traducción para verla en grande.')}
+$('charla').checked=lee('charla')==='1';
+$('charla').onchange=()=>{guarda('charla',soloCharla()?'1':'0');pintaCharla();
+  aviso.textContent=soloCharla()?'Solo conversar: no traduce, todo va como pregunta':''};
+$('cerebro').addEventListener('change',pintaCharla);
+pintaCharla();
+
+// --- modo bolsillo (2026-12-04): con la pantalla apagada Chrome congela la página y los botones de los audífonos no
+// llegan. Así la pantalla sigue encendida, pero toda en negro (OLED: casi no gasta) y sin reaccionar a los toques.
+// Se sale manteniendo pulsado 2 s. Abajo, en gris muy oscuro, lo que está haciendo.
+const bol={on:false,tiempo:0,pinta:0};
+function entraBolsillo(){bol.on=true;$('bolsillo').hidden=false;pideCandado();
+  try{document.documentElement.requestFullscreen({navigationUI:'hide'}).catch(()=>{})}catch(e){}
+  bol.pinta=setInterval(()=>{$('bolsilloT').textContent=pendientes?'Pensando...':m.graba?'Oyendo...':aviso.textContent.slice(0,80)},500)}
+function saleBolsillo(){bol.on=false;$('bolsillo').hidden=true;clearInterval(bol.pinta);
+  if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+  if(candado&&!ml.on&&!auri.on){candado.release().catch(()=>{});candado=null}}
+$('bBolsillo').onclick=entraBolsillo;
+$('bolsillo').addEventListener('pointerdown',e=>{e.preventDefault();clearTimeout(bol.tiempo);bol.tiempo=setTimeout(saleBolsillo,2000)});
+for(const ev of ['pointerup','pointercancel','pointerleave'])$('bolsillo').addEventListener(ev,()=>clearTimeout(bol.tiempo));
+$('bolsillo').addEventListener('contextmenu',e=>e.preventDefault());
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&bol.on)pideCandado()});
 </script></body></html>
