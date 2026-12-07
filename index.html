@@ -1058,11 +1058,9 @@ async function* mEscribe(texto,o){const t0=Date.now(),n=nombreIdioma(o);
   apuntaHistorial(texto,traduccion);apuntaDicho(traduccion);
   yield {traduccion,destino:o,voz:bcp(o)};
   const t=segundos(t0);yield {tiempos:{traduccion:t,total:t}}}
-// La charla va con la personalidad del modelo (el SYSTEM de Modelfile_rosty), sin mandar otra, y se guarda tal cual se
-// mandó (con el audio y la salida entera): así Ollama reaprovecha todo lo ya leído y solo lee la pregunta nueva. Medido en
-// el PC con el procesador (2026-12-07): leer la pregunta bajó de 3,4 s a 1,3 s con la instrucción corta y la charla tal
-// cual. La respuesta se enseña y se dice frase a frase, según la escribe. El reloj: la personalidad dice que la fecha solo
-// la sabe si se la da el reloj del celular
+// La charla va con la personalidad del modelo (el SYSTEM de Modelfile_rosty), sin mandar otra, y se guarda en texto (ver
+// abajo). La instrucción de la voz es corta: lee menos en cada pregunta. La respuesta se enseña y se dice frase a frase,
+// según la escribe. El reloj: la personalidad dice que la fecha solo la sabe si se la da el reloj del celular
 async function* mPregunta(cuerpo){const t0=Date.now(),gen=rutas.gen;
   const texto=typeof cuerpo==='string'?(JSON.parse(cuerpo).texto||'').trim():'';
   const reloj=' (Reloj del celular: '+ahoraTexto()+'.)';
@@ -1089,7 +1087,9 @@ async function* mPregunta(cuerpo){const t0=Date.now(),gen=rutas.gen;
     pregunta='(pregunta hablada)';resp=solo;yield {pregunta}}
   const respuesta=resp.trim(),resto=respuesta.slice(dicho).trim();
   if(!respuesta){yield {nada:true};return}
-  M.charla.push(ultimo,{role:'assistant',content:todo});
+  // la charla, en texto: con el audio dentro, en el celular releía todos los audios en cada pregunta (50-60 s) y Android
+  // acababa cerrando Termux por memoria (2026-12-07). Lo escrito va tal cual se mandó, para que Ollama lo reaproveche
+  M.charla.push(texto?ultimo:{role:'user',content:pregunta},{role:'assistant',content:texto?todo:respuesta});
   if(M.charla.length>16)M.charla=M.charla.slice(-8);          // a saltos: recortar en cada pregunta obligaría a releerla toda
   if(resto)apuntaDicho(resto);
   yield {respuesta,voz:'es-US',dicho:true,decir:rutas.gen===gen?resto:''};
