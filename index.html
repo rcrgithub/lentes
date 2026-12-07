@@ -530,7 +530,7 @@ async function mandaPregunta(g){const u=await ubicacion(),s=enSitio(u);
   const filtro=g.manos&&usaMiVoz()?(s?'&':'?')+'voz=1&manos=1':'';   // en manos libres, solo lo que dice el usuario
   pideAsistente('/pregunta'+s+filtro,{method:'POST',headers:{'Content-Type':'audio/wav'},body:wav(g)},'')}
 $('bPreguntaTexto').onclick=async()=>{const t=$('t').value.trim();if(!t){aviso.textContent='Escribe la pregunta';return}
-  $('t').value='';desbloquea();callaVoz();const u=await ubicacion();
+  $('t').value='';$('t').blur();desbloquea();callaVoz();const u=await ubicacion();
   pideAsistente('/pregunta'+enSitio(u),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({texto:t})},'')};
 const BUSCA={web:'buscando en internet',tiempo:'mirando el tiempo',dolar:'mirando el dólar',noticias:'mirando las noticias'};
 async function pideAsistente(url,opciones,titulo){pendientes++;pintaEstado();quitaVacio();pantalla(3,'Pensando...');
@@ -677,8 +677,13 @@ function abreSimulados(){
     pulsa(on){s.boton=on;avisa('boton='+(on?1:0))}};
   return canal}
 
-$('f').onsubmit=e=>{e.preventDefault();const t=$('t').value.trim();if(!t)return;$('t').value='';desbloquea();callaVoz();
+// con «Solo conversar», Intro pregunta en vez de traducir
+$('f').onsubmit=e=>{e.preventDefault();if(soloCharla()){$('bPreguntaTexto').onclick();return}
+  const t=$('t').value.trim();if(!t)return;$('t').value='';$('t').blur();desbloquea();callaVoz();
   pide('/escribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({texto:t,quien:'yo',otro:otro()})})};
+// En el celular, el primer toque en «Traducir» o «Preguntar» con el teclado abierto solo lo cerraba: los botones se
+// movían y el toque se perdía (2026-12-07). Sin quitarle el foco al cuadro, el teclado no se cierra antes del clic
+for(const b of $('f').querySelectorAll('button'))for(const ev of ['pointerdown','mousedown'])b.addEventListener(ev,e=>e.preventDefault());
 $('borrar').onclick=()=>{if(!ALOJADA)fetch('/olvida',{method:'POST'}).catch(()=>{});G.historial=[];G.charla=[];G.dicho=[];M.charla=[];
   log.innerHTML='';aviso.textContent='';pantalla(0,'')};
 
@@ -1156,6 +1161,7 @@ pintaAjustesG();
 
 // «Solo conversar», recordado en el celular: los botones grandes pasan a ser «Hablar» (pregunta)
 function pintaCharla(){const on=soloCharla();document.body.classList.toggle('charla',on);
+  $('t').placeholder=on?'Escribe para preguntar':'Escribe para traducir o preguntar';
   $('byo').firstChild.textContent=on?'Hablar':'Hablo yo';$('botro').firstChild.textContent=on?'Hablar':'Habla el otro';
   $('vacio')&&($('vacio').innerHTML=on?'<b>Solo conversar</b>: lo que digas, con cualquier botón o en manos libres, '+
     'va como pregunta a '+(cerebro()==='rosty'?'Rosty':cerebro()==='movil'?'Rosty de bolsillo':cerebro()==='gemini'?'Gemini':'gemma')+'. No traduce.'
