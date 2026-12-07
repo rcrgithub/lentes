@@ -1010,10 +1010,13 @@ async function mLlama(mensajes,extra,flujo){let r;
 // lo que dice Ollama de cada llamada: carga del modelo, lo que leyó (tokens y segundos) y lo que escribió. Sale en la
 // tarjeta, para saber en el celular dónde se va el tiempo (2026-12-07: la primera frase tardaba 50-60 s)
 const s1=ns=>Math.round((ns||0)/1e8)/10;
-function mApunta(d){M.ultimo={carga:s1(d.load_duration),leidos:d.prompt_eval_count,lee:s1(d.prompt_eval_duration),
+// prompt_eval_count es todo lo que se le manda; lo ya leído en la pregunta anterior viene en prompt_eval_cached_count
+function mApunta(d){M.ultimo={carga:s1(d.load_duration),leidos:(d.prompt_eval_count||0)-(d.prompt_eval_cached_count||0),
+  guardados:d.prompt_eval_cached_count||0,lee:s1(d.prompt_eval_duration),
   escribe:d.eval_count,tok_s:d.eval_duration?Math.round(d.eval_count/(d.eval_duration/1e9)*10)/10:null}}
 function mDiag(){const u=M.ultimo,c=x=>String(x).replace('.',',');if(!u)return '';
-  return (u.carga>=1?'carga '+c(u.carga)+' s · ':'')+'lee '+u.leidos+' tok en '+c(u.lee)+' s · escribe '+c(u.tok_s)+' tok/s'}
+  return (u.carga>=1?'carga '+c(u.carga)+' s · ':'')+'lee '+u.leidos+' tok nuevos en '+c(u.lee)+' s ('+u.guardados+
+    ' ya leídos) · escribe '+c(u.tok_s)+' tok/s'}
 async function mPide(mensajes,extra={}){const d=await(await mLlama(mensajes,extra,false)).json();mApunta(d);
   return String(d.message&&d.message.content||'').trim()}
 // la respuesta a trozos, según la escribe (en el celular escribe a ~6 tokens/s: así se ve y se oye antes)
