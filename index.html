@@ -1034,9 +1034,11 @@ async function wOye(audio,idioma){                           // {texto, idioma, 
   if(ALUCINACIONES.test(texto))texto='';
   const l=String(d.language||idioma||'').toLowerCase();
   return {texto,idioma:W_IDIOMAS[l]||l.slice(0,2),s:segundos(t0)}}
+// keep_alive -1: el modelo sigue cargado hasta «Apagar Rosty». Con 30 min, tras un rato sin usarlo, la pregunta siguiente
+// tardaba ~45 s (cargarlo y leer la personalidad). Solo está abierto sin internet (2026-12-07)
 async function mLlama(mensajes,extra,flujo){let r;
   try{r=await fetch(M.url+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},signal:parada.signal,
-    body:JSON.stringify({model:mModelo(),messages:mensajes,stream:flujo,think:false,keep_alive:'30m',...extra})})}
+    body:JSON.stringify({model:mModelo(),messages:mensajes,stream:flujo,think:false,keep_alive:-1,...extra})})}
   catch(e){if(detenido(e))throw e;M.estado='no contesta';ponEstado();
     throw new Error('El celular: Rosty de bolsillo no contesta. Abre Termux y arráncalo (rosty_movil.sh). Si ya estaba '+
       'en marcha, sal con /bye, escribe «pkill ollama» y arráncalo otra vez, para que deje entrar a la página')}
