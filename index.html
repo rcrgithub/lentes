@@ -558,7 +558,7 @@ async function pideAsistente(url,opciones,titulo){pendientes++;pintaEstado();qui
         if(d.tiempos){const s=x=>String(x).replace('.',',')+' s',t=d.tiempos;
           if(d.aviso===undefined&&aviso.textContent.startsWith('Despertando'))aviso.textContent='';
           c.querySelector('small').textContent=quienContesta+(busco?' · '+busco:'')+' · '+(t.oido!=null?'oído '+s(t.oido)+' · ':'')+
-            (t.primera!=null&&t.primera<t.total?'empieza a los '+s(t.primera)+' · ':'')+'total '+s(t.total)}
+            (t.primera!=null&&t.primera<t.total?'empieza a los '+s(t.primera)+' · ':'')+'total '+s(t.total)+(t.diag?' · '+t.diag:'')}
         baja()}}
   catch(e){c.remove();error(fallo(e));pantalla(0,'')}
   finally{pendientes--;pintaEstado()}}
@@ -1007,8 +1007,13 @@ async function mLlama(mensajes,extra,flujo){let r;
     throw new Error(/not found/i.test(msg)?'El celular: no tiene el modelo «'+mModelo()+'». Arranca rosty_movil.sh una vez':'El celular: '+msg)}
   if(M.estado!=='listo'){M.estado='listo';ponEstado()}
   return r}
-function mApunta(d){M.ultimo={lee:Math.round((d.prompt_eval_duration||0)/1e8)/10,escribe:d.eval_count,
-  tok_s:d.eval_duration?Math.round(d.eval_count/(d.eval_duration/1e9)*10)/10:null}}
+// lo que dice Ollama de cada llamada: carga del modelo, lo que leyó (tokens y segundos) y lo que escribió. Sale en la
+// tarjeta, para saber en el celular dónde se va el tiempo (2026-12-07: la primera frase tardaba 50-60 s)
+const s1=ns=>Math.round((ns||0)/1e8)/10;
+function mApunta(d){M.ultimo={carga:s1(d.load_duration),leidos:d.prompt_eval_count,lee:s1(d.prompt_eval_duration),
+  escribe:d.eval_count,tok_s:d.eval_duration?Math.round(d.eval_count/(d.eval_duration/1e9)*10)/10:null}}
+function mDiag(){const u=M.ultimo,c=x=>String(x).replace('.',',');if(!u)return '';
+  return (u.carga>=1?'carga '+c(u.carga)+' s · ':'')+'lee '+u.leidos+' tok en '+c(u.lee)+' s · escribe '+c(u.tok_s)+' tok/s'}
 async function mPide(mensajes,extra={}){const d=await(await mLlama(mensajes,extra,false)).json();mApunta(d);
   return String(d.message&&d.message.content||'').trim()}
 // la respuesta a trozos, según la escribe (en el celular escribe a ~6 tokens/s: así se ve y se oye antes)
@@ -1088,7 +1093,7 @@ async function* mPregunta(cuerpo){const t0=Date.now(),gen=rutas.gen;
   if(M.charla.length>16)M.charla=M.charla.slice(-8);          // a saltos: recortar en cada pregunta obligaría a releerla toda
   if(resto)apuntaDicho(resto);
   yield {respuesta,voz:'es-US',dicho:true,decir:rutas.gen===gen?resto:''};
-  yield {tiempos:{total:segundos(t0),primera:primera===null?segundos(t0):primera}}}
+  yield {tiempos:{total:segundos(t0),primera:primera===null?segundos(t0):primera,diag:mDiag()}}}
 async function* mMira(foto,modo,pregunta,de){const t0=Date.now();
   const pedido=pregunta?pregunta+' Contesta en una o dos frases cortas.':(G_MIRA[modo]||G_MIRA.describe);
   const jpeg=await b64(foto);
