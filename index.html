@@ -64,7 +64,7 @@ form input{flex:1;min-width:0}
   <label id="lModoBoton" hidden>Su botón <select id="modoBoton"><option value="yo">traduce</option><option value="pregunta">pregunta</option></select></label>
 </div>
 <div class="fila">
-  <label>Cerebro <select id="cerebro"><option value="pc">PC de casa (gemma)</option><option value="gemini">Gemini, directo desde el celular</option><option value="rosty">Rosty para conversar (traduce gemma)</option></select></label>
+  <label>Cerebro <select id="cerebro"><option value="pc">PC de casa (gemma)</option><option value="gemini">Gemini, directo desde el celular</option><option value="rosty">Rosty para conversar (traduce gemma)</option><option value="movil">El celular, sin internet (Rosty de bolsillo)</option></select></label>
   <button class="chico" id="bGemini" hidden>Ajustes de Gemini</button>
 </div>
 <div id="confG" class="conf" hidden>
@@ -77,6 +77,17 @@ form input{flex:1;min-width:0}
   <label hidden>Voz en los lentes <select id="gVoz"></select></label><!-- sin altavoz en los lentes desde el 2026-12-01 -->
   <div id="gInfo"></div>
   <div class="fila0"><button class="chico" id="gCerrar">Cerrar</button><button class="chico" id="gBorrar">Borrar la clave</button></div>
+</div>
+<div id="confVoz" class="conf" hidden>
+  <div>Para que reconozca tu voz (como «Voice Match» de Google), lee en voz alta cada frase <b>manteniendo pulsado</b>
+    el botón. Hacen falta al menos 3; mejor 6-8, en un sitio tranquilo y con los audífonos puestos. La huella se guarda
+    en el PC. Con «Reconocer mi voz», en manos libres no se manda lo que digan otros a «Solo conversar», y al traducir
+    se sabe quién habla por la voz.</div>
+  <div id="vFrase" style="font-size:18px;font-weight:600"></div>
+  <div class="fila0"><button class="chico hablar" id="vGrabar" style="min-height:56px">Mantén pulsado y lee</button>
+    <button class="chico" id="vOtra">Otra frase</button></div>
+  <div id="vInfo"></div>
+  <div class="fila0"><button class="chico" id="vCerrar">Cerrar</button><button class="chico" id="vBorrar">Borrar mi voz</button></div>
 </div>
 <canvas id="oled" width="128" height="32" hidden></canvas>
 <div class="fila">
@@ -96,6 +107,8 @@ form input{flex:1;min-width:0}
 <div class="fila">
   <label><input type="checkbox" id="charla"> Solo conversar</label>
   <button class="chico" id="bBolsillo">Bolsillo</button>
+  <label id="lMiVoz" hidden><input type="checkbox" id="miVoz"> Reconocer mi voz</label>
+  <button class="chico" id="bVoz" hidden>Mi voz</button>
   <label><input type="checkbox" id="manos"> Manos libres</label>
   <label><input type="checkbox" id="auri"> Botones de los audífonos <small id="auriInfo"></small></label>
   <label><input type="checkbox" id="vozEs" checked> Leer en español</label>
@@ -121,7 +134,8 @@ function lee(k){try{return localStorage.getItem(k)}catch(e){return null}}
 function otro(){return selOtro.value||'en'}
 function nombraOtro(){const n=IDIOMAS[otro()]||otro();$('nombreOtro').textContent=n;$('nombreOtro2').textContent=n;$('nombreOtro3').textContent=n}
 function pintaEstado(){$('est').textContent=pendientes?'Traduciendo...':textoEstado}
-function ponEstado(){textoEstado=cerebro()==='gemini'?'Gemini · '+gModelo()+(estadoPC||ALOJADA?'':' · PC apagado')
+function ponEstado(){textoEstado=cerebro()==='movil'?'El celular · '+mModelo()+(M.estado?' · '+M.estado:'')
+  :cerebro()==='gemini'?'Gemini · '+gModelo()+(estadoPC||ALOJADA?'':' · PC apagado')
   :estadoPC?estadoPC+(cerebro()==='rosty'?' · conversa Rosty':''):'Sin conexión con el PC';pintaEstado()}
 // los idiomas y sus voces, por si el PC no contesta (con Gemini se puede traducir sin él): los mismos que traduce.py
 const IDIOMAS_LOCAL={es:['español','es-US'],en:['inglés','en-US'],pt:['portugués','pt-BR'],fr:['francés','fr-FR'],
@@ -137,7 +151,8 @@ const ALOJADA=!!document.querySelector('meta[name="lentes-alojada"]');
 function idiomasLocales(){IDIOMAS=Object.fromEntries(Object.entries(IDIOMAS_LOCAL).map(([c,v])=>[c,v[0]]));llenaIdiomas();
   estadoPC=null;ponEstado()}
 if(ALOJADA)setTimeout(idiomasLocales,0);
-else fetch('/estado').then(r=>r.json()).then(d=>{IDIOMAS=d.idiomas;llenaIdiomas();estadoPC=d.oido+' · '+d.traductor;ponEstado()})
+else fetch('/estado').then(r=>r.json()).then(d=>{IDIOMAS=d.idiomas;llenaIdiomas();estadoPC=d.oido+' · '+d.traductor;ponEstado();
+    if(d.huella)ponHuella(d.huella)})
   .catch(idiomasLocales);
 if(ALOJADA&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});   // abre sin conexión
 selOtro.onchange=()=>{guarda('otro',otro());nombraOtro()};
@@ -255,7 +270,7 @@ function wav(g){const x=new Float32Array(g.n);let o=0;for(const t of g.trozos){x
 // pantalla, los de los audífonos o el de los lentes) y en manos libres. Se recuerda en el celular.
 function soloCharla(){return $('charla').checked}
 function mandaAudio(g){if(soloCharla()){mandaPregunta(g);return}
-  pide('/oye?otro='+otro()+'&quien='+g.quien,{method:'POST',headers:{'Content-Type':'audio/wav'},body:wav(g)})}
+  pide('/oye?otro='+otro()+'&quien='+g.quien+(usaMiVoz()?'&voz=1':''),{method:'POST',headers:{'Content-Type':'audio/wav'},body:wav(g)})}
 
 // --- mantener pulsado: el botón dice quién habla ---
 let pulsado=null;
@@ -271,7 +286,7 @@ function boton(b,quien){
     modoLentes(ml.on?1:0);
     if(!m.graba||m.graba.manos||m.graba.quien!==quien)return;const g=termina();
     if(Date.now()-g.inicio<500){aviso.textContent='Mantén pulsado mientras se habla';pantalla(0,'');return}
-    if(quien==='pregunta')mandaPregunta(g);else mandaAudio(g)};
+    if(quien==='huella')mandaHuella(g);else if(quien==='pregunta')mandaPregunta(g);else mandaAudio(g)};
   b.addEventListener('pointerup',suelta);b.addEventListener('pointercancel',suelta);
   b.addEventListener('contextmenu',e=>e.preventDefault())}
 boton($('byo'),'yo');boton($('botro'),'otro');boton($('bPreguntar'),'pregunta');
@@ -393,11 +408,12 @@ async function pide(url,opciones){pendientes++;pintaEstado();const c=tarjeta();i
 // las respuestas: del PC, a trozos (una línea JSON por evento), o de Gemini, con los mismos eventos
 async function* eventos(url,opciones){
   if(cerebro()==='gemini'){yield* gEventos(url,opciones);return}
+  if(cerebro()==='movil'){yield* mEventos(url,opciones);return}
   const r=await fetch(url,opciones);if(!r.ok)throw new Error('HTTP '+r.status);
   const lector=r.body.getReader(),dec=new TextDecoder();let resto='';
   for(;;){const {value,done}=await lector.read();if(done)break;resto+=dec.decode(value,{stream:true});
     let i;while((i=resto.indexOf('\n'))>=0){const l=resto.slice(0,i);resto=resto.slice(i+1);if(l.trim())yield JSON.parse(l)}}}
-function fallo(e){return cerebro()==='gemini'?(e.message||String(e)):'Sin conexión con el PC ('+e.message+')'}
+function fallo(e){return cerebro()==='gemini'||cerebro()==='movil'?(e.message||String(e)):'Sin conexión con el PC ('+e.message+')'}
 function trata(d,c){
   if(d.nada){c.remove();aviso.textContent='No he oído nada';pantalla(0,'');return}
   if(d.eco){c.remove();aviso.textContent='Ignorado: era la voz del celular («'+d.eco+'»)';pantalla(0,'');return}
@@ -406,7 +422,7 @@ function trata(d,c){
   if(d.oido!==undefined){c.dataset.oido='1';c.className='t '+d.quien;c.querySelector('.or').textContent=d.oido;
     c.querySelector('.tr').textContent='Traduciendo...';
     c.dataset.meta=(d.quien==='yo'?'Tú':'La otra persona')+' → '+(IDIOMAS[d.destino]||d.destino)+
-      (d.seguridad<0.75?' · quién habló: dudoso':'')}
+      (d.voz!=null?' · tu voz '+Math.round(d.voz*100)+' %':d.seguridad<0.75?' · quién habló: dudoso':'')}
   if(d.traduccion!==undefined){c.querySelector('.tr').textContent=d.traduccion;c.dataset.listo='1';di(d.traduccion,d.voz)}
   if(d.tiempos){const t=d.tiempos,s=x=>String(x).replace('.',',')+' s';
     c.querySelector('small').textContent=(c.dataset.meta||'')+' · '+(t.oido!=null?'oído '+s(t.oido)+' · ':'')+
@@ -510,22 +526,25 @@ function ubicacion(){if(sitio&&Date.now()-sitioHora<600000)return Promise.resolv
     navigator.geolocation.getCurrentPosition(p=>{sitio={lat:p.coords.latitude.toFixed(3),lon:p.coords.longitude.toFixed(3)};
       sitioHora=Date.now();r(sitio)},()=>r(sitio),{timeout:8000,maximumAge:600000})})}
 const enSitio=u=>u?'?lat='+u.lat+'&lon='+u.lon:'';
-async function mandaPregunta(g){const u=await ubicacion();
-  pideAsistente('/pregunta'+enSitio(u),{method:'POST',headers:{'Content-Type':'audio/wav'},body:wav(g)},'')}
+async function mandaPregunta(g){const u=await ubicacion(),s=enSitio(u);
+  const filtro=g.manos&&usaMiVoz()?(s?'&':'?')+'voz=1&manos=1':'';   // en manos libres, solo lo que dice el usuario
+  pideAsistente('/pregunta'+s+filtro,{method:'POST',headers:{'Content-Type':'audio/wav'},body:wav(g)},'')}
 $('bPreguntaTexto').onclick=async()=>{const t=$('t').value.trim();if(!t){aviso.textContent='Escribe la pregunta';return}
   $('t').value='';desbloquea();callaVoz();const u=await ubicacion();
   pideAsistente('/pregunta'+enSitio(u),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({texto:t})},'')};
 const BUSCA={web:'buscando en internet',tiempo:'mirando el tiempo',dolar:'mirando el dólar',noticias:'mirando las noticias'};
 async function pideAsistente(url,opciones,titulo){pendientes++;pintaEstado();quitaVacio();pantalla(3,'Pensando...');
   // con el cerebro «Rosty», las preguntas (no las fotos ni las traducciones) las contesta Rosty, en el PC
-  const quienContesta=cerebro()==='gemini'?'Gemini':cerebro()==='rosty'&&url.startsWith('/pregunta')?'Rosty':'Asistente';
+  const quienContesta=cerebro()==='gemini'?'Gemini':cerebro()==='movil'?'Rosty de bolsillo':
+    cerebro()==='rosty'&&url.startsWith('/pregunta')?'Rosty':'Asistente';
   if(quienContesta==='Rosty')url+=(url.includes('?')?'&':'?')+'cerebro=rosty';
   const c=document.createElement('div');c.className='t asis';
   c.innerHTML='<div class="tr">Pensando...</div><div class="or"></div><small></small>';c.querySelector('.or').textContent=titulo;
   c.onclick=()=>{if(c.dataset.listo){$('grandeT').textContent=c.querySelector('.tr').textContent;$('grande').hidden=false}};
   log.appendChild(c);baja();let busco='';
   try{for await(const d of eventos(url,opciones)){
-        if(d.nada){c.remove();aviso.textContent='No he oído nada';pantalla(0,'');return}
+        if(d.nada){c.remove();aviso.textContent=d.otra_voz!==undefined?'Era otra voz (se parece un '+
+          Math.round(d.otra_voz*100)+' % a la tuya): no la mando':'No he oído nada';pantalla(0,'');return}
         if(d.error){c.remove();error(d.error);pantalla(0,'');return}
         if(d.pregunta!==undefined)c.querySelector('.or').textContent='Tú: '+d.pregunta;
         if(d.aviso){c.querySelector('small').textContent=d.aviso;aviso.textContent=d.aviso}
@@ -656,7 +675,7 @@ function abreSimulados(){
 
 $('f').onsubmit=e=>{e.preventDefault();const t=$('t').value.trim();if(!t)return;$('t').value='';desbloquea();callaVoz();
   pide('/escribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({texto:t,quien:'yo',otro:otro()})})};
-$('borrar').onclick=()=>{if(!ALOJADA)fetch('/olvida',{method:'POST'}).catch(()=>{});G.historial=[];G.charla=[];G.dicho=[];
+$('borrar').onclick=()=>{if(!ALOJADA)fetch('/olvida',{method:'POST'}).catch(()=>{});G.historial=[];G.charla=[];G.dicho=[];M.charla=[];
   log.innerHTML='';aviso.textContent='';pantalla(0,'')};
 
 // --- cerebro Gemini: la página habla directo con la API de Google, con la clave del usuario (guardada solo en este
@@ -969,6 +988,95 @@ async function gVoz(texto){const modelo=gVozModelo();
   for(let i=0;i<n;i++){const a=i*f,j=Math.floor(a),k=a-j;o[i]=x[j]*(1-k)+(x[Math.min(j+1,x.length-1)]*k)}
   return o}
 
+// --- cerebro «El celular, sin internet» (2026-12-07): Ollama dentro del propio celular, en Termux (..\movil\rosty\
+// rosty_movil.sh), con el modelo «rosty» (gemma4 e4b con la personalidad de Rosty). Oye el audio directamente, sin
+// Whisper, y da los mismos eventos que el PC. Ollama tiene que dejar entrar a la página (OLLAMA_ORIGINS: lo pone el script)
+const M={url:'http://127.0.0.1:11434',charla:[],estado:''};
+function mModelo(){return lee('movil_modelo')||'rosty'}
+async function mPide(mensajes,extra={}){let r;
+  try{r=await fetch(M.url+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({model:mModelo(),messages:mensajes,stream:false,think:false,keep_alive:'30m',...extra})})}
+  catch(e){M.estado='no contesta';ponEstado();
+    throw new Error('El celular: Rosty de bolsillo no contesta. Abre Termux y arráncalo (rosty_movil.sh). Si ya estaba '+
+      'en marcha, sal con /bye, escribe «pkill ollama» y arráncalo otra vez, para que deje entrar a la página')}
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok){const msg=String(d.error||'HTTP '+r.status);
+    throw new Error(/not found/i.test(msg)?'El celular: no tiene el modelo «'+mModelo()+'». Arranca rosty_movil.sh una vez':'El celular: '+msg)}
+  if(M.estado!=='listo'){M.estado='listo';ponEstado()}
+  return String(d.message&&d.message.content||'').trim()}
+async function mComprueba(){if(cerebro()!=='movil')return;
+  try{const d=await(await fetch(M.url+'/api/tags')).json(),m=mModelo();
+    M.estado=(d.models||[]).some(x=>x.name===m||x.name===m+':latest')?'listo':'falta «'+m+'»'}
+  catch(e){M.estado='no contesta: arranca Termux'}
+  ponEstado()}
+const M_FORMATO_OYE={type:'object',properties:{oido:{type:'string'},idioma:{type:'string',enum:['es','otro']},
+  traduccion:{type:'string'}},required:['oido','idioma','traduccion']};
+async function* mOye(audio,quien,o){const t0=Date.now(),n=nombreIdioma(o);
+  const regla=quien==='yo'?`Habla la persona que habla español: transcribe lo que dice y tradúcelo al ${n}.`
+    :quien==='otro'?`Habla la otra persona, en ${n}: transcribe lo que dice y tradúcelo al español.`
+    :`Transcribe lo que se dice y decide quién habla por el idioma: si es español, tradúcelo al ${n}; si es ${n}, al español.`;
+  const salida=await mPide([{role:'system',content:G_TRADUCE(n)},{role:'user',images:[await b64(audio)],
+    content:contexto()+regla+' Contesta solo con JSON: en "oido", lo que se dice, palabra por palabra; en "idioma", "es" '+
+      'si habla en español u "otro" si habla en '+n+'; en "traduccion", la traducción. Si no se oye ninguna frase '+
+      '(silencio, ruido, una tos), deja "oido" vacío.'}],{format:M_FORMATO_OYE,options:{temperature:0.2}});
+  let r;try{r=JSON.parse(salida)}catch(e){throw new Error('El celular contestó algo que no se entiende')}
+  const oido=String(r.oido||'').trim(),traduccion=String(r.traduccion||'').trim();
+  if(!oido){yield {nada:true};return}
+  if(esEco(oido)){yield {eco:oido};return}
+  const q=quien==='yo'||quien==='otro'?quien:(r.idioma==='es'?'yo':'otro'),destino=q==='yo'?o:'es';
+  yield {oido,quien:q,idioma:q==='yo'?'es':o,destino};
+  apuntaHistorial(oido,traduccion);apuntaDicho(traduccion);
+  yield {traduccion,destino,voz:bcp(destino)};
+  const t=segundos(t0);yield {tiempos:{traduccion:t,total:t}}}
+async function* mEscribe(texto,o){const t0=Date.now(),n=nombreIdioma(o);
+  yield {oido:texto,quien:'yo',idioma:'es',destino:o};
+  const traduccion=(await mPide([{role:'system',content:G_TRADUCE(n)},
+    {role:'user',content:contexto()+`Traduce al ${n} y contesta solo con la traducción:\n${texto}`}],{options:{temperature:0.2}}))
+    .replace(/^["«“]|["»”]$/g,'').trim();
+  apuntaHistorial(texto,traduccion);apuntaDicho(traduccion);
+  yield {traduccion,destino:o,voz:bcp(o)};
+  const t=segundos(t0);yield {tiempos:{traduccion:t,total:t}}}
+// la charla va con la personalidad del modelo (el SYSTEM de Modelfile_rosty), sin mandar otra: así Ollama reaprovecha
+// lo que ya leyó de una pregunta a la siguiente. En la charla se guarda el texto, no el audio
+async function* mPregunta(cuerpo){const t0=Date.now();
+  const texto=typeof cuerpo==='string'?(JSON.parse(cuerpo).texto||'').trim():'';
+  // la personalidad dice que no sabe la fecha (no tiene internet), pero el reloj del celular sí la sabe
+  const hoy=' (Esto no lo digo yo: lo añade el reloj del celular, que es fiable aunque no haya internet. Hoy es '+
+    ahoraTexto()+'. Si te pregunto la fecha, el día o la hora, contesta con este dato; si no, no lo menciones.)';
+  if(texto)yield {pregunta:texto};
+  const ultimo=texto?{role:'user',content:texto+hoy}:{role:'user',images:[await b64(cuerpo)],
+    content:'Te hablo con un mensaje de voz.'+hoy+' Escribe primero una línea que empiece por «PREGUNTA:» con lo que digo, '+
+      'tal cual, y luego otra que empiece por «RESPUESTA:» con tu respuesta. Si el audio no trae nada que se entienda, '+
+      'escribe solo «PREGUNTA:» vacía.'};
+  let salida=await mPide([...M.charla,ultimo]),pregunta=texto;
+  if(!texto){const m=/PREGUNTA:\s*(.*?)\s*(?:\n|$)([\s\S]*)/i.exec(salida);
+    if(m){pregunta=m[1].trim();salida=m[2].replace(/^\s*RESPUESTA:\s*/i,'').trim()}
+    else pregunta=salida?'(pregunta hablada)':'';
+    if(!pregunta||!salida){yield {nada:true};return}
+    yield {pregunta}}
+  const respuesta=salida.replace(/\*\*/g,'').trim();
+  M.charla.push({role:'user',content:pregunta},{role:'assistant',content:respuesta});M.charla=M.charla.slice(-12);
+  apuntaDicho(respuesta);
+  yield {respuesta,voz:'es-US'};
+  yield {tiempos:{total:segundos(t0)}}}
+async function* mMira(foto,modo,pregunta,de){const t0=Date.now();
+  const pedido=pregunta?pregunta+' Contesta en una o dos frases cortas.':(G_MIRA[modo]||G_MIRA.describe);
+  const jpeg=await b64(foto);
+  const respuesta=(await mPide([{role:'system',content:'Eres los ojos de quien lleva unos lentes con cámara. Contestas en '+
+      'español latinoamericano, corto y claro: se lee en una pantalla diminuta y se dice al oído.'},
+    {role:'user',content:pedido,images:[jpeg]}],{options:{temperature:0.2}})).replace(/\*\*/g,'');
+  apuntaDicho(respuesta);
+  yield {respuesta,modo,voz:'es-US'};
+  yield {tiempos:{total:segundos(t0)}};
+  if(!ALOJADA)fetch('/album',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({jpeg,modo,de,pregunta:pregunta||'',respuesta})}).catch(()=>{})}
+async function* mEventos(url,opciones){const u=new URL(url,location.href),q=u.searchParams,cuerpo=opciones.body;
+  if(u.pathname==='/oye')yield* mOye(cuerpo,q.get('quien')||'auto',q.get('otro')||otro());
+  else if(u.pathname==='/escribe'){const j=JSON.parse(cuerpo);yield* mEscribe(String(j.texto||'').trim(),j.otro||otro())}
+  else if(u.pathname==='/pregunta')yield* mPregunta(cuerpo);
+  else if(u.pathname==='/mira')yield* mMira(cuerpo,q.get('modo')||'describe',q.get('pregunta'),q.get('de')||'');
+  else throw new Error('El celular no sabe hacer '+u.pathname)}
+
 // ajustes: el cerebro, la clave, el modelo y la voz
 function opcionesG(sel,lista,valor,extra){sel.innerHTML='';for(const [v,t] of [...lista.map(m=>[m,m]),...(extra||[])])sel.add(new Option(t,v));
   if(valor&&![...sel.options].some(o=>o.value===valor))sel.add(new Option(valor,valor),0);sel.value=valor||sel.options[0].value}
@@ -990,11 +1098,13 @@ async function gProbar(){const info=$('gInfo');info.className='';info.textConten
   catch(e){info.className='mal';info.textContent='No funciona: '+(e.message||e)}}
 if(ALOJADA){const o=$('cerebro').options[0];o.disabled=true;o.textContent='PC de casa (solo abriendo la página desde el PC)';
   const r=$('cerebro').options[2];r.disabled=true;r.textContent='Rosty (solo abriendo la página desde el PC)'}
-$('cerebro').value=ALOJADA||lee('cerebro')==='gemini'?'gemini':lee('cerebro')==='rosty'?'rosty':'pc';
+{const c=lee('cerebro');$('cerebro').value=c==='movil'?'movil':ALOJADA||c==='gemini'?'gemini':c==='rosty'?'rosty':'pc'}
 $('bGemini').hidden=cerebro()!=='gemini';
 if(cerebro()==='gemini'&&!claveG())$('confG').hidden=false;          // la primera vez: pedir la clave
 $('cerebro').onchange=()=>{guarda('cerebro',cerebro());$('bGemini').hidden=cerebro()!=='gemini';
-  if(cerebro()==='gemini'&&!claveG())$('confG').hidden=false;ponEstado()};
+  if(cerebro()==='gemini'&&!claveG())$('confG').hidden=false;ponEstado();mComprueba()};
+mComprueba();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)mComprueba()});
 $('bGemini').onclick=()=>{$('confG').hidden=!$('confG').hidden};
 $('gCerrar').onclick=()=>{$('confG').hidden=true};
 $('gProbar').onclick=()=>{const v=$('gClave').value.trim();if(v&&!v.startsWith('•'))guarda('gemini_clave',v);
@@ -1010,7 +1120,7 @@ pintaAjustesG();
 function pintaCharla(){const on=soloCharla();document.body.classList.toggle('charla',on);
   $('byo').firstChild.textContent=on?'Hablar':'Hablo yo';$('botro').firstChild.textContent=on?'Hablar':'Habla el otro';
   $('vacio')&&($('vacio').innerHTML=on?'<b>Solo conversar</b>: lo que digas, con cualquier botón o en manos libres, '+
-    'va como pregunta a '+(cerebro()==='rosty'?'Rosty':cerebro()==='gemini'?'Gemini':'gemma')+'. No traduce.'
+    'va como pregunta a '+(cerebro()==='rosty'?'Rosty':cerebro()==='movil'?'Rosty de bolsillo':cerebro()==='gemini'?'Gemini':'gemma')+'. No traduce.'
     :'Mantén pulsado <b>Hablo yo</b> o <b>Habla el otro</b> mientras se habla, o activa <b>Manos libres</b> y la página '+
      'decide quién habla por el idioma.<br><br>Toca una traducción para verla en grande.')}
 $('charla').checked=lee('charla')==='1';
@@ -1018,6 +1128,36 @@ $('charla').onchange=()=>{guarda('charla',soloCharla()?'1':'0');pintaCharla();
   aviso.textContent=soloCharla()?'Solo conversar: no traduce, todo va como pregunta':''};
 $('cerebro').addEventListener('change',pintaCharla);
 pintaCharla();
+
+// --- la huella de la voz (2026-12-04, huella.py en el PC): se aprende leyendo frases; con «Reconocer mi voz», en
+// manos libres lo que no dice el usuario no va a «Solo conversar», y al traducir quién habla se decide por la voz
+const FRASES_VOZ=['Hoy quiero probar los lentes que traducen conversaciones.','¿Cuánto está el dólar hoy en Venezuela?',
+  'Mañana tengo que imprimir otra pieza para el robot.','Me gusta caminar por la tarde cuando baja el calor.',
+  'Rosty, cuéntame algo interesante que hayas aprendido.','Necesito comprar pan, café y unas frutas en el mercado.',
+  'El brazo del robot tiene un motor en el hombro y otro en el codo.','¿Qué tiempo va a hacer este fin de semana en Caracas?',
+  'Mi celular está conectado a los audífonos por Bluetooth.','Por favor, léeme las noticias más importantes de hoy.'];
+let estHuella=null,fraseVoz=0;
+function usaMiVoz(){return !ALOJADA&&cerebro()!=='gemini'&&cerebro()!=='movil'&&$('miVoz').checked&&!!(estHuella&&estHuella.lista)}
+function ponHuella(e){estHuella=e;$('bVoz').hidden=false;$('lMiVoz').hidden=!e.lista;
+  if(e.lista&&lee('miVoz')===null){$('miVoz').checked=true;guarda('miVoz','1')}
+  $('vInfo').textContent=e.frases?'Frases aprendidas: '+e.frases+(e.lista?'':' (faltan '+(3-e.frases)+')')+
+    (e.propias.length?'. Lo que se parece cada una a las demás: '+e.propias.map(p=>Math.round(p*100)+' %').join(', ')+
+     '. Umbral: '+Math.round(e.umbral*100)+' %':'')+(e.propias.some(p=>p<0.5)?'. Si una sale baja, bórralas y vuelve a leer en silencio.':'')
+    :'Todavía no hay ninguna frase.'}
+function pintaFraseVoz(){$('vFrase').textContent='«'+FRASES_VOZ[fraseVoz%FRASES_VOZ.length]+'»'}
+async function mandaHuella(g){$('vInfo').textContent='Aprendiendo...';
+  try{const r=await fetch('/huella',{method:'POST',headers:{'Content-Type':'audio/wav'},body:wav(g)}),d=await r.json();
+    if(!r.ok||d.error){$('vInfo').textContent=d.error||('HTTP '+r.status);return}
+    ponHuella(d);fraseVoz++;pintaFraseVoz()}
+  catch(e){$('vInfo').textContent='Sin conexión con el PC ('+e.message+')'}}
+$('miVoz').checked=lee('miVoz')==='1';
+$('miVoz').onchange=()=>guarda('miVoz',$('miVoz').checked?'1':'0');
+$('bVoz').onclick=()=>{$('confVoz').hidden=!$('confVoz').hidden;pintaFraseVoz()};
+$('vOtra').onclick=()=>{fraseVoz++;pintaFraseVoz()};
+$('vCerrar').onclick=()=>{$('confVoz').hidden=true};
+$('vBorrar').onclick=async()=>{if(!confirm('¿Borrar la huella de tu voz? Habrá que volver a leer las frases.'))return;
+  try{ponHuella(await (await fetch('/huella',{method:'DELETE'})).json())}catch(e){$('vInfo').textContent=e.message}};
+boton($('vGrabar'),'huella');
 
 // --- modo bolsillo (2026-12-04): con la pantalla apagada Chrome congela la página y los botones de los audífonos no
 // llegan. Así la pantalla sigue encendida, pero toda en negro (OLED: casi no gasta) y sin reaccionar a los toques.
