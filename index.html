@@ -94,6 +94,7 @@ form input{flex:1;min-width:0}
   <button class="chico" id="bPreguntar">Preguntar</button>
   <button class="chico" id="bVes">¿Qué ves?</button>
   <button class="chico" id="bLee">Leer</button>
+  <button class="chico" id="bParar" hidden style="background:#8b2c35;border-color:#b23a46;color:#fff">Detener</button>
   <input type="file" id="camara" accept="image/*" capture="environment" hidden>
 </div>
 <div id="log"><div id="vacio">Mantén pulsado <b>Hablo yo</b> o <b>Habla el otro</b> mientras se habla, o activa
@@ -133,7 +134,11 @@ function guarda(k,v){try{localStorage.setItem(k,v)}catch(e){}}
 function lee(k){try{return localStorage.getItem(k)}catch(e){return null}}
 function otro(){return selOtro.value||'en'}
 function nombraOtro(){const n=IDIOMAS[otro()]||otro();$('nombreOtro').textContent=n;$('nombreOtro2').textContent=n;$('nombreOtro3').textContent=n}
-function pintaEstado(){$('est').textContent=pendientes?'Traduciendo...':textoEstado}
+function pintaEstado(){$('est').textContent=pendientes?'Traduciendo...':textoEstado;$('bParar').hidden=!pendientes}
+// «Detener» (2026-12-07, lo pidió el usuario: si entendió mal la pregunta, no esperar la respuesta). Todas las llamadas
+// llevan esta señal; al cortarla, Ollama deja de escribir y la tarjeta queda como «detenido»
+let parada=new AbortController();
+const detenido=e=>e&&(e.name==='AbortError'||parada.signal.aborted&&/abort/i.test(String(e.message)));
 function ponEstado(){textoEstado=cerebro()==='movil'?'El celular · '+mModelo()+(M.estado?' · '+M.estado:'')+
     (W.ok===true?' · oye con Whisper':W.ok===false?' · sin Whisper (oye lento)':'')
   :cerebro()==='gemini'?'Gemini · '+gModelo()+(estadoPC||ALOJADA?'':' · PC apagado')
@@ -401,16 +406,18 @@ function tarjeta(){quitaVacio();const c=document.createElement('div');c.classNam
   c.onclick=()=>{const t=c.querySelector('.tr').textContent;if(c.dataset.listo){$('grandeT').textContent=t;$('grande').hidden=false}};
   log.appendChild(c);baja();return c}
 $('grande').onclick=()=>{$('grande').hidden=true};
+$('bParar').onclick=()=>{parada.abort();parada=new AbortController();callaVoz();aviso.textContent='Detenido';pantalla(0,'')};
 async function pide(url,opciones){pendientes++;pintaEstado();const c=tarjeta();if(lentes.canal)pantalla(3,'Traduciendo...');
   try{for await(const d of eventos(url,opciones))trata(d,c);
     if(!c.dataset.oido&&c.isConnected)c.remove()}
-  catch(e){c.remove();error(fallo(e))}
+  catch(e){if(detenido(e)&&c.dataset.oido){c.querySelector('.tr').textContent='(detenido)';return}
+    c.remove();if(!detenido(e))error(fallo(e))}
   finally{pendientes--;pintaEstado()}}
 // las respuestas: del PC, a trozos (una línea JSON por evento), o de Gemini, con los mismos eventos
 async function* eventos(url,opciones){
   if(cerebro()==='gemini'){yield* gEventos(url,opciones);return}
   if(cerebro()==='movil'){yield* mEventos(url,opciones);return}
-  const r=await fetch(url,opciones);if(!r.ok)throw new Error('HTTP '+r.status);
+  const r=await fetch(url,{...opciones,signal:parada.signal});if(!r.ok)throw new Error('HTTP '+r.status);
   const lector=r.body.getReader(),dec=new TextDecoder();let resto='';
   for(;;){const {value,done}=await lector.read();if(done)break;resto+=dec.decode(value,{stream:true});
     let i;while((i=resto.indexOf('\n'))>=0){const l=resto.slice(0,i);resto=resto.slice(i+1);if(l.trim())yield JSON.parse(l)}}}
@@ -561,7 +568,9 @@ async function pideAsistente(url,opciones,titulo){pendientes++;pintaEstado();qui
           c.querySelector('small').textContent=quienContesta+(busco?' · '+busco:'')+' · '+(t.oido!=null?'oído '+s(t.oido)+' · ':'')+
             (t.primera!=null&&t.primera<t.total?'empieza a los '+s(t.primera)+' · ':'')+'total '+s(t.total)+(t.diag?' · '+t.diag:'')}
         baja()}}
-  catch(e){c.remove();error(fallo(e));pantalla(0,'')}
+  catch(e){if(detenido(e)){if(c.querySelector('.or').textContent){c.querySelector('.tr').textContent='(detenido)';
+        c.querySelector('small').textContent=quienContesta+' · detenido'}else c.remove();pantalla(0,'');return}
+    c.remove();error(fallo(e));pantalla(0,'')}
   finally{pendientes--;pintaEstado()}}
 
 // --- pantalla de los lentes: [tipo][texto en UTF-8]. 1 subtítulo, 2 respuesta, 3 aviso, 4 tablero, 0 vuelve al tablero.
@@ -716,8 +725,8 @@ async function gPide(modelo,cuerpo,ya={}){            // ya: lo que ya se ha pro
   if(!claveG())throw new Error('Gemini: falta la clave. Ponla en «Ajustes de Gemini»');
   let r;
   try{r=await fetch(G.api+'models/'+encodeURIComponent(modelo)+':generateContent',{method:'POST',
-    headers:{'Content-Type':'application/json','x-goog-api-key':claveG()},body:JSON.stringify(cuerpo)})}
-  catch(e){throw new Error('Gemini: sin internet en el celular ('+e.message+')')}
+    headers:{'Content-Type':'application/json','x-goog-api-key':claveG()},body:JSON.stringify(cuerpo),signal:parada.signal})}
+  catch(e){if(detenido(e))throw e;throw new Error('Gemini: sin internet en el celular ('+e.message+')')}
   const d=await r.json().catch(()=>({}));
   if(!r.ok){const completo=String((d.error&&d.error.message)||'HTTP '+r.status),msg=completo.slice(0,220);
     // Google retira modelos (el 2.5-flash ya no se da a claves nuevas, 2026-11-27): se pasa solo al que sugiere o al
@@ -1016,8 +1025,8 @@ async function wOye(audio,idioma){                           // {texto, idioma, 
   const f=new FormData(),t0=Date.now();f.append('file',audio,'voz.wav');f.append('response_format','verbose_json');
   f.append('language',idioma||'auto');f.append('temperature','0');
   let d;
-  try{const r=await fetch(W.url+'/inference',{method:'POST',body:f});if(!r.ok)throw new Error('HTTP '+r.status);d=await r.json()}
-  catch(e){W.ok=false;ponEstado();return null}
+  try{const r=await fetch(W.url+'/inference',{method:'POST',body:f,signal:parada.signal});if(!r.ok)throw new Error('HTTP '+r.status);d=await r.json()}
+  catch(e){if(detenido(e))throw e;W.ok=false;ponEstado();return null}
   if(d.error){W.ok=false;ponEstado();return null}
   if(W.ok!==true){W.ok=true;ponEstado()}
   let texto=String(d.text||'').replace(/\s+/g,' ').trim().replace(/^[\[(][^\])]*[\])]$/,'').trim();   // [Música], (risas)
@@ -1025,9 +1034,9 @@ async function wOye(audio,idioma){                           // {texto, idioma, 
   const l=String(d.language||idioma||'').toLowerCase();
   return {texto,idioma:W_IDIOMAS[l]||l.slice(0,2),s:segundos(t0)}}
 async function mLlama(mensajes,extra,flujo){let r;
-  try{r=await fetch(M.url+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
+  try{r=await fetch(M.url+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},signal:parada.signal,
     body:JSON.stringify({model:mModelo(),messages:mensajes,stream:flujo,think:false,keep_alive:'30m',...extra})})}
-  catch(e){M.estado='no contesta';ponEstado();
+  catch(e){if(detenido(e))throw e;M.estado='no contesta';ponEstado();
     throw new Error('El celular: Rosty de bolsillo no contesta. Abre Termux y arráncalo (rosty_movil.sh). Si ya estaba '+
       'en marcha, sal con /bye, escribe «pkill ollama» y arráncalo otra vez, para que deje entrar a la página')}
   if(!r.ok){const d=await r.json().catch(()=>({})),msg=String(d.error||'HTTP '+r.status);
