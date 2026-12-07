@@ -66,6 +66,7 @@ form input{flex:1;min-width:0}
 <div class="fila">
   <label>Cerebro <select id="cerebro"><option value="pc">PC de casa (gemma)</option><option value="gemini">Gemini, directo desde el celular</option><option value="rosty">Rosty para conversar (traduce gemma)</option><option value="movil">El celular, sin internet (Rosty de bolsillo)</option></select></label>
   <button class="chico" id="bGemini" hidden>Ajustes de Gemini</button>
+  <label><input type="checkbox" id="autoMovil"> Sin internet, el celular</label>
 </div>
 <div id="confG" class="conf" hidden>
   <div>Gemini contesta sin pasar por el PC: el celular habla directo con Google. La clave se saca gratis en
@@ -411,7 +412,7 @@ async function pide(url,opciones){pendientes++;pintaEstado();const c=tarjeta();i
   try{for await(const d of eventos(url,opciones))trata(d,c);
     if(!c.dataset.oido&&c.isConnected)c.remove()}
   catch(e){if(detenido(e)&&c.dataset.oido){c.querySelector('.tr').textContent='(detenido)';return}
-    c.remove();if(!detenido(e))error(fallo(e))}
+    c.remove();if(!detenido(e)){error(fallo(e));setTimeout(revisaRed,0)}}       // ¿se fue internet?
   finally{pendientes--;pintaEstado()}}
 // las respuestas: del PC, a trozos (una línea JSON por evento), o de Gemini, con los mismos eventos
 async function* eventos(url,opciones){
@@ -570,7 +571,7 @@ async function pideAsistente(url,opciones,titulo){pendientes++;pintaEstado();qui
         baja()}}
   catch(e){if(detenido(e)){if(c.querySelector('.or').textContent){c.querySelector('.tr').textContent='(detenido)';
         c.querySelector('small').textContent=quienContesta+' · detenido'}else c.remove();pantalla(0,'');return}
-    c.remove();error(fallo(e));pantalla(0,'')}
+    c.remove();error(fallo(e));pantalla(0,'');setTimeout(revisaRed,0)}
   finally{pendientes--;pintaEstado()}}
 
 // --- pantalla de los lentes: [tipo][texto en UTF-8]. 1 subtítulo, 2 respuesta, 3 aviso, 4 tablero, 0 vuelve al tablero.
@@ -1065,7 +1066,7 @@ async function* mFlujo(mensajes,extra={}){const r=await mLlama(mensajes,extra,tr
       if(d.done)mApunta(d)}}}
 // hasta dónde llegan las frases ya terminadas (punto, interrogación... seguidos de espacio)
 function finFrases(t,desde){const re=/[.!?…:;]["»”')]*\s/g;re.lastIndex=desde;let k=desde,x;while((x=re.exec(t)))k=x.index+x[0].length;return k}
-async function mComprueba(){if(cerebro()!=='movil')return;
+async function mComprueba(siempre){if(cerebro()!=='movil'&&!siempre)return;
   try{const d=await(await fetch(M.url+'/api/tags')).json(),m=mModelo();
     M.estado=(d.models||[]).some(x=>x.name===m||x.name===m+':latest')?'listo':'falta «'+m+'»'}
   catch(e){M.estado='no contesta: arranca Termux'}
@@ -1190,10 +1191,34 @@ if(ALOJADA){const o=$('cerebro').options[0];o.disabled=true;o.textContent='PC de
 {const c=lee('cerebro');$('cerebro').value=c==='movil'?'movil':ALOJADA||c==='gemini'?'gemini':c==='rosty'?'rosty':'pc'}
 $('bGemini').hidden=cerebro()!=='gemini';
 if(cerebro()==='gemini'&&!claveG())$('confG').hidden=false;          // la primera vez: pedir la clave
-$('cerebro').onchange=()=>{guarda('cerebro',cerebro());$('bGemini').hidden=cerebro()!=='gemini';
+$('cerebro').onchange=()=>{guarda('cerebro',cerebro());AUTO.cambiado=false;$('bGemini').hidden=cerebro()!=='gemini';
   if(cerebro()==='gemini'&&!claveG())$('confG').hidden=false;ponEstado();mComprueba()};
-mComprueba();
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)mComprueba()});
+// --- «Sin internet, el celular» (2026-12-07, lo pidió el usuario): el cerebro del celular es solo para cuando no hay
+// internet. Cada 30 s (y al perder o recuperar la red, al volver a la página o si falla una llamada) se mira si hay
+// internet de verdad (navigator.onLine dice que sí con un WiFi sin salida). Sin internet y con Rosty de bolsillo en
+// marcha, se pasa al celular; al volver internet, al cerebro elegido. El cambio no se guarda: lo elegido sigue siendo lo otro
+const AUTO={cambiado:false,avisado:false};
+async function hayInternet(){const c=new AbortController(),t=setTimeout(()=>c.abort(),5000);
+  try{await fetch('https://www.gstatic.com/generate_204?'+Date.now(),{mode:'no-cors',cache:'no-store',signal:c.signal});return true}
+  catch(e){return false}finally{clearTimeout(t)}}
+function pintaCerebro(){$('bGemini').hidden=cerebro()!=='gemini';ponEstado();pintaCharla()}
+async function revisaRed(){if(!$('autoMovil').checked||pendientes)return;
+  const red=navigator.onLine&&await hayInternet();
+  let elegido=lee('cerebro')||(ALOJADA?'gemini':'pc');if(ALOJADA&&elegido!=='movil')elegido='gemini';   // en GitHub, sin PC
+  if(!red&&cerebro()!=='movil'){await mComprueba(true);
+    if(M.estado==='listo'){$('cerebro').value='movil';AUTO.cambiado=true;AUTO.avisado=false;pintaCerebro();
+      aviso.textContent='Sin internet: ahora contesta el celular (Rosty de bolsillo)'}
+    else if(!AUTO.avisado){AUTO.avisado=true;aviso.textContent='Sin internet. Para seguir, arranca Rosty de bolsillo en Termux'}}
+  else if(red&&AUTO.cambiado&&cerebro()==='movil'){
+    $('cerebro').value=elegido==='movil'?(ALOJADA?'gemini':'pc'):elegido;AUTO.cambiado=false;AUTO.avisado=false;pintaCerebro();
+    aviso.textContent='Hay internet otra vez: contesta '+$('cerebro').selectedOptions[0].textContent.split(/[,(]/)[0].trim()}
+  else if(red)AUTO.avisado=false}
+$('autoMovil').checked=lee('autoMovil')!=='0';
+$('autoMovil').onchange=()=>{guarda('autoMovil',$('autoMovil').checked?'1':'0');revisaRed()};
+for(const ev of ['online','offline'])window.addEventListener(ev,()=>revisaRed());
+setInterval(()=>{if(!document.hidden)revisaRed()},30000);
+mComprueba();revisaRed();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){mComprueba();revisaRed()}});
 $('bGemini').onclick=()=>{$('confG').hidden=!$('confG').hidden};
 $('gCerrar').onclick=()=>{$('confG').hidden=true};
 $('gProbar').onclick=()=>{const v=$('gClave').value.trim();if(v&&!v.startsWith('•'))guarda('gemini_clave',v);
