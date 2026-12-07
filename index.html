@@ -134,7 +134,8 @@ function lee(k){try{return localStorage.getItem(k)}catch(e){return null}}
 function otro(){return selOtro.value||'en'}
 function nombraOtro(){const n=IDIOMAS[otro()]||otro();$('nombreOtro').textContent=n;$('nombreOtro2').textContent=n;$('nombreOtro3').textContent=n}
 function pintaEstado(){$('est').textContent=pendientes?'Traduciendo...':textoEstado}
-function ponEstado(){textoEstado=cerebro()==='movil'?'El celular · '+mModelo()+(M.estado?' · '+M.estado:'')
+function ponEstado(){textoEstado=cerebro()==='movil'?'El celular · '+mModelo()+(M.estado?' · '+M.estado:'')+
+    (W.ok===true?' · oye con Whisper':W.ok===false?' · sin Whisper (oye lento)':'')
   :cerebro()==='gemini'?'Gemini · '+gModelo()+(estadoPC||ALOJADA?'':' · PC apagado')
   :estadoPC?estadoPC+(cerebro()==='rosty'?' · conversa Rosty':''):'Sin conexión con el PC';pintaEstado()}
 // los idiomas y sus voces, por si el PC no contesta (con Gemini se puede traducir sin él): los mismos que traduce.py
@@ -1002,6 +1003,27 @@ async function gVoz(texto){const modelo=gVozModelo();
 // Whisper, y da los mismos eventos que el PC. Ollama tiene que dejar entrar a la página (OLLAMA_ORIGINS: lo pone el script)
 const M={url:'http://127.0.0.1:11434',charla:[],estado:''};
 function mModelo(){return lee('movil_modelo')||'rosty'}
+// Whisper en Termux (whisper.cpp, whisper-server en el puerto 8090, lo arranca rosty_movil.sh): pasa la voz a texto y a
+// gemma solo le llega texto. Con gemma oyendo el audio, el celular tardaba ~1 min en cada pregunta hablada (2026-12-07).
+// ok: null sin comprobar, false si no contesta (entonces oye gemma, como antes)
+const W={url:'http://127.0.0.1:8090',ok:null};
+const W_IDIOMAS={spanish:'es',english:'en',portuguese:'pt',french:'fr',italian:'it',german:'de',dutch:'nl',russian:'ru',
+  chinese:'zh',japanese:'ja',korean:'ko',arabic:'ar'};
+// las frases que Whisper se inventa con el silencio (como en oido.py)
+const ALUCINACIONES=/amara\.org|subt[ií]tulos (realizados|por)|gracias por ver|suscr[ií]bete|thanks? (you )?for watching|subtitles by|please subscribe/i;
+async function wOye(audio,idioma){                           // {texto, idioma, s}, o null si Whisper no está
+  if(W.ok===false)return null;
+  const f=new FormData(),t0=Date.now();f.append('file',audio,'voz.wav');f.append('response_format','verbose_json');
+  f.append('language',idioma||'auto');f.append('temperature','0');
+  let d;
+  try{const r=await fetch(W.url+'/inference',{method:'POST',body:f});if(!r.ok)throw new Error('HTTP '+r.status);d=await r.json()}
+  catch(e){W.ok=false;ponEstado();return null}
+  if(d.error){W.ok=false;ponEstado();return null}
+  if(W.ok!==true){W.ok=true;ponEstado()}
+  let texto=String(d.text||'').replace(/\s+/g,' ').trim().replace(/^[\[(][^\])]*[\])]$/,'').trim();   // [Música], (risas)
+  if(ALUCINACIONES.test(texto))texto='';
+  const l=String(d.language||idioma||'').toLowerCase();
+  return {texto,idioma:W_IDIOMAS[l]||l.slice(0,2),s:segundos(t0)}}
 async function mLlama(mensajes,extra,flujo){let r;
   try{r=await fetch(M.url+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({model:mModelo(),messages:mensajes,stream:flujo,think:false,keep_alive:'30m',...extra})})}
@@ -1038,10 +1060,23 @@ async function mComprueba(){if(cerebro()!=='movil')return;
   try{const d=await(await fetch(M.url+'/api/tags')).json(),m=mModelo();
     M.estado=(d.models||[]).some(x=>x.name===m||x.name===m+':latest')?'listo':'falta «'+m+'»'}
   catch(e){M.estado='no contesta: arranca Termux'}
+  try{W.ok=(await fetch(W.url+'/')).ok}catch(e){W.ok=false}
   ponEstado()}
 const M_FORMATO_OYE={type:'object',properties:{oido:{type:'string'},idioma:{type:'string',enum:['es','otro']},
   traduccion:{type:'string'}},required:['oido','idioma','traduccion']};
 async function* mOye(audio,quien,o){const t0=Date.now(),n=nombreIdioma(o);
+  // con Whisper: oye y detecta el idioma, y gemma solo traduce el texto
+  const w=await wOye(audio,quien==='yo'?'es':quien==='otro'?o:'auto');
+  if(w){if(!w.texto){yield {nada:true};return}
+    if(esEco(w.texto)){yield {eco:w.texto};return}
+    const q=quien==='yo'||quien==='otro'?quien:(w.idioma==='es'?'yo':'otro'),destino=q==='yo'?o:'es';
+    yield {oido:w.texto,quien:q,idioma:q==='yo'?'es':o,destino};
+    const t1=Date.now(),traduccion=(await mPide([{role:'system',content:G_TRADUCE(n)},{role:'user',content:contexto()+
+      `Traduce al ${destino==='es'?'español':n} y contesta solo con la traducción:\n${w.texto}`}],{options:{temperature:0.2}}))
+      .replace(/^["«“]|["»”]$/g,'').trim();
+    apuntaHistorial(w.texto,traduccion);apuntaDicho(traduccion);
+    yield {traduccion,destino,voz:bcp(destino)};
+    yield {tiempos:{oido:w.s,traduccion:segundos(t1),total:segundos(t0)}};return}
   const regla=quien==='yo'?`Habla la persona que habla español: transcribe lo que dice y tradúcelo al ${n}.`
     :quien==='otro'?`Habla la otra persona, en ${n}: transcribe lo que dice y tradúcelo al español.`
     :`Transcribe lo que se dice y decide quién habla por el idioma: si es español, tradúcelo al ${n}; si es ${n}, al español.`;
@@ -1070,7 +1105,9 @@ async function* mEscribe(texto,o){const t0=Date.now(),n=nombreIdioma(o);
 // abajo). La instrucción de la voz es corta: lee menos en cada pregunta. La respuesta se enseña y se dice frase a frase,
 // según la escribe. El reloj: la personalidad dice que la fecha solo la sabe si se la da el reloj del celular
 async function* mPregunta(cuerpo){const t0=Date.now(),gen=rutas.gen;
-  const texto=typeof cuerpo==='string'?(JSON.parse(cuerpo).texto||'').trim():'';
+  let texto=typeof cuerpo==='string'?(JSON.parse(cuerpo).texto||'').trim():'',oido=null;
+  if(typeof cuerpo!=='string'){const w=await wOye(cuerpo,'es');   // con Whisper, la voz pasa a texto antes
+    if(w){if(!w.texto){yield {nada:true};return}texto=w.texto;oido=w.s}}
   const reloj=' (Reloj del celular: '+ahoraTexto()+'.)';
   if(texto)yield {pregunta:texto};
   const ultimo=texto?{role:'user',content:texto+reloj}:{role:'user',images:[await b64(cuerpo)],
@@ -1101,7 +1138,7 @@ async function* mPregunta(cuerpo){const t0=Date.now(),gen=rutas.gen;
   if(M.charla.length>16)M.charla=M.charla.slice(-8);          // a saltos: recortar en cada pregunta obligaría a releerla toda
   if(resto)apuntaDicho(resto);
   yield {respuesta,voz:'es-US',dicho:true,decir:rutas.gen===gen?resto:''};
-  yield {tiempos:{total:segundos(t0),primera:primera===null?segundos(t0):primera,diag:mDiag()}}}
+  yield {tiempos:{total:segundos(t0),primera:primera===null?segundos(t0):primera,diag:mDiag(),oido}}}
 async function* mMira(foto,modo,pregunta,de){const t0=Date.now();
   const pedido=pregunta?pregunta+' Contesta en una o dos frases cortas.':(G_MIRA[modo]||G_MIRA.describe);
   const jpeg=await b64(foto);
