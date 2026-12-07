@@ -550,11 +550,15 @@ async function pideAsistente(url,opciones,titulo){pendientes++;pintaEstado();qui
         if(d.aviso){c.querySelector('small').textContent=d.aviso;aviso.textContent=d.aviso}
         if(d.herramienta&&BUSCA[d.herramienta]){busco=BUSCA[d.herramienta]+(d.consulta?' («'+d.consulta+'»)':'');
           c.querySelector('small').textContent=quienContesta+' · '+busco;pantalla(3,BUSCA[d.herramienta][0].toUpperCase()+BUSCA[d.herramienta].slice(1)+'...')}
+        // el cerebro del celular manda la respuesta a trozos, y cada frase terminada se dice ya (dicho: no repetirla al final)
+        if(d.parcial!==undefined&&d.parcial)c.querySelector('.tr').textContent=d.parcial;
+        if(d.decir&&$('vozEs').checked)di(d.decir,'es-US');
         if(d.respuesta!==undefined){c.querySelector('.tr').textContent=d.respuesta;c.dataset.listo='1';pantalla(2,d.respuesta);
-          if($('vozEs').checked)di(d.respuesta,'es-US')}
+          if($('vozEs').checked&&!d.dicho)di(d.respuesta,'es-US')}
         if(d.tiempos){const s=x=>String(x).replace('.',',')+' s',t=d.tiempos;
           if(d.aviso===undefined&&aviso.textContent.startsWith('Despertando'))aviso.textContent='';
-          c.querySelector('small').textContent=quienContesta+(busco?' · '+busco:'')+' · '+(t.oido!=null?'oído '+s(t.oido)+' · ':'')+'total '+s(t.total)}
+          c.querySelector('small').textContent=quienContesta+(busco?' · '+busco:'')+' · '+(t.oido!=null?'oído '+s(t.oido)+' · ':'')+
+            (t.primera!=null&&t.primera<t.total?'empieza a los '+s(t.primera)+' · ':'')+'total '+s(t.total)}
         baja()}}
   catch(e){c.remove();error(fallo(e));pantalla(0,'')}
   finally{pendientes--;pintaEstado()}}
@@ -993,17 +997,30 @@ async function gVoz(texto){const modelo=gVozModelo();
 // Whisper, y da los mismos eventos que el PC. Ollama tiene que dejar entrar a la página (OLLAMA_ORIGINS: lo pone el script)
 const M={url:'http://127.0.0.1:11434',charla:[],estado:''};
 function mModelo(){return lee('movil_modelo')||'rosty'}
-async function mPide(mensajes,extra={}){let r;
+async function mLlama(mensajes,extra,flujo){let r;
   try{r=await fetch(M.url+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({model:mModelo(),messages:mensajes,stream:false,think:false,keep_alive:'30m',...extra})})}
+    body:JSON.stringify({model:mModelo(),messages:mensajes,stream:flujo,think:false,keep_alive:'30m',...extra})})}
   catch(e){M.estado='no contesta';ponEstado();
     throw new Error('El celular: Rosty de bolsillo no contesta. Abre Termux y arráncalo (rosty_movil.sh). Si ya estaba '+
       'en marcha, sal con /bye, escribe «pkill ollama» y arráncalo otra vez, para que deje entrar a la página')}
-  const d=await r.json().catch(()=>({}));
-  if(!r.ok){const msg=String(d.error||'HTTP '+r.status);
+  if(!r.ok){const d=await r.json().catch(()=>({})),msg=String(d.error||'HTTP '+r.status);
     throw new Error(/not found/i.test(msg)?'El celular: no tiene el modelo «'+mModelo()+'». Arranca rosty_movil.sh una vez':'El celular: '+msg)}
   if(M.estado!=='listo'){M.estado='listo';ponEstado()}
+  return r}
+function mApunta(d){M.ultimo={lee:Math.round((d.prompt_eval_duration||0)/1e8)/10,escribe:d.eval_count,
+  tok_s:d.eval_duration?Math.round(d.eval_count/(d.eval_duration/1e9)*10)/10:null}}
+async function mPide(mensajes,extra={}){const d=await(await mLlama(mensajes,extra,false)).json();mApunta(d);
   return String(d.message&&d.message.content||'').trim()}
+// la respuesta a trozos, según la escribe (en el celular escribe a ~6 tokens/s: así se ve y se oye antes)
+async function* mFlujo(mensajes,extra={}){const r=await mLlama(mensajes,extra,true);
+  const lector=r.body.getReader(),dec=new TextDecoder();let resto='';
+  for(;;){const {value,done}=await lector.read();if(done)break;resto+=dec.decode(value,{stream:true});
+    let i;while((i=resto.indexOf('\n'))>=0){const l=resto.slice(0,i);resto=resto.slice(i+1);if(!l.trim())continue;
+      const d=JSON.parse(l);if(d.error)throw new Error('El celular: '+d.error);
+      if(d.message&&d.message.content)yield d.message.content;
+      if(d.done)mApunta(d)}}}
+// hasta dónde llegan las frases ya terminadas (punto, interrogación... seguidos de espacio)
+function finFrases(t,desde){const re=/[.!?…:;]["»”')]*\s/g;re.lastIndex=desde;let k=desde,x;while((x=re.exec(t)))k=x.index+x[0].length;return k}
 async function mComprueba(){if(cerebro()!=='movil')return;
   try{const d=await(await fetch(M.url+'/api/tags')).json(),m=mModelo();
     M.estado=(d.models||[]).some(x=>x.name===m||x.name===m+':latest')?'listo':'falta «'+m+'»'}
@@ -1036,29 +1053,42 @@ async function* mEscribe(texto,o){const t0=Date.now(),n=nombreIdioma(o);
   apuntaHistorial(texto,traduccion);apuntaDicho(traduccion);
   yield {traduccion,destino:o,voz:bcp(o)};
   const t=segundos(t0);yield {tiempos:{traduccion:t,total:t}}}
-// la charla va con la personalidad del modelo (el SYSTEM de Modelfile_rosty), sin mandar otra: así Ollama reaprovecha
-// lo que ya leyó de una pregunta a la siguiente. En la charla se guarda el texto, no el audio
-async function* mPregunta(cuerpo){const t0=Date.now();
+// La charla va con la personalidad del modelo (el SYSTEM de Modelfile_rosty), sin mandar otra, y se guarda tal cual se
+// mandó (con el audio y la salida entera): así Ollama reaprovecha todo lo ya leído y solo lee la pregunta nueva. Medido en
+// el PC con el procesador (2026-12-07): leer la pregunta bajó de 3,4 s a 1,3 s con la instrucción corta y la charla tal
+// cual. La respuesta se enseña y se dice frase a frase, según la escribe. El reloj: la personalidad dice que la fecha solo
+// la sabe si se la da el reloj del celular
+async function* mPregunta(cuerpo){const t0=Date.now(),gen=rutas.gen;
   const texto=typeof cuerpo==='string'?(JSON.parse(cuerpo).texto||'').trim():'';
-  // la personalidad dice que no sabe la fecha (no tiene internet), pero el reloj del celular sí la sabe
-  const hoy=' (Esto no lo digo yo: lo añade el reloj del celular, que es fiable aunque no haya internet. Hoy es '+
-    ahoraTexto()+'. Si te pregunto la fecha, el día o la hora, contesta con este dato; si no, no lo menciones.)';
+  const reloj=' (Reloj del celular: '+ahoraTexto()+'.)';
   if(texto)yield {pregunta:texto};
-  const ultimo=texto?{role:'user',content:texto+hoy}:{role:'user',images:[await b64(cuerpo)],
-    content:'Te hablo con un mensaje de voz.'+hoy+' Escribe primero una línea que empiece por «PREGUNTA:» con lo que digo, '+
-      'tal cual, y luego otra que empiece por «RESPUESTA:» con tu respuesta. Si el audio no trae nada que se entienda, '+
-      'escribe solo «PREGUNTA:» vacía.'};
-  let salida=await mPide([...M.charla,ultimo]),pregunta=texto;
-  if(!texto){const m=/PREGUNTA:\s*(.*?)\s*(?:\n|$)([\s\S]*)/i.exec(salida);
-    if(m){pregunta=m[1].trim();salida=m[2].replace(/^\s*RESPUESTA:\s*/i,'').trim()}
-    else pregunta=salida?'(pregunta hablada)':'';
-    if(!pregunta||!salida){yield {nada:true};return}
-    yield {pregunta}}
-  const respuesta=salida.replace(/\*\*/g,'').trim();
-  M.charla.push({role:'user',content:pregunta},{role:'assistant',content:respuesta});M.charla=M.charla.slice(-12);
-  apuntaDicho(respuesta);
-  yield {respuesta,voz:'es-US'};
-  yield {tiempos:{total:segundos(t0)}}}
+  const ultimo=texto?{role:'user',content:texto+reloj}:{role:'user',images:[await b64(cuerpo)],
+    content:'Mensaje de voz'+reloj+' Contesta en dos líneas: «PREGUNTA:» con lo que digo, tal cual, y «RESPUESTA:» con tu '+
+      'respuesta. Si en el audio no se oye a nadie hablar, escribe solo «PREGUNTA:» vacía.'};
+  let todo='',pregunta=texto,resp='',dicho=0,primera=null,vacia=false;
+  const limpia=t=>t.replace(/[«»*]/g,'');                    // a veces escribe «PREGUNTA:» con las comillas o en negrita
+  for await(const trozo of mFlujo([...M.charla,ultimo])){todo+=trozo;
+    if(!texto){const t=limpia(todo),k=t.search(/RESPUESTA:/i);if(k<0||vacia)continue;
+      if(!pregunta){pregunta=t.slice(0,k).replace(/^\s*PREGUNTA:\s*/i,'').trim();
+        if(!pregunta){vacia=true;continue}                     // «PREGUNTA:» vacía: no ha oído nada
+        yield {pregunta}}
+      resp=t.slice(k+10)}
+    else resp=todo;
+    resp=resp.replace(/\*\*/g,'').trimStart();
+    const fin=finFrases(resp,dicho),frase=resp.slice(dicho,fin).trim();dicho=fin;
+    if(frase){if(primera===null)primera=segundos(t0);apuntaDicho(frase)}
+    yield {parcial:resp,decir:frase&&rutas.gen===gen?frase:''}}
+  if(vacia){yield {nada:true};return}
+  if(!texto&&!pregunta){                                     // sin el formato: o no oyó nada, o contestó a secas
+    const solo=limpia(todo).replace(/^\s*PREGUNTA:\s*/i,'').trim();if(!solo){yield {nada:true};return}
+    pregunta='(pregunta hablada)';resp=solo;yield {pregunta}}
+  const respuesta=resp.trim(),resto=respuesta.slice(dicho).trim();
+  if(!respuesta){yield {nada:true};return}
+  M.charla.push(ultimo,{role:'assistant',content:todo});
+  if(M.charla.length>16)M.charla=M.charla.slice(-8);          // a saltos: recortar en cada pregunta obligaría a releerla toda
+  if(resto)apuntaDicho(resto);
+  yield {respuesta,voz:'es-US',dicho:true,decir:rutas.gen===gen?resto:''};
+  yield {tiempos:{total:segundos(t0),primera:primera===null?segundos(t0):primera}}}
 async function* mMira(foto,modo,pregunta,de){const t0=Date.now();
   const pedido=pregunta?pregunta+' Contesta en una o dos frases cortas.':(G_MIRA[modo]||G_MIRA.describe);
   const jpeg=await b64(foto);
